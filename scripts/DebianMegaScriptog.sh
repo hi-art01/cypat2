@@ -859,18 +859,80 @@ EOF
   grep -q 'pam_faillock.so.*authsucc' /etc/pam.d/common-auth 2>/dev/null
 }
 
+# Only rewrite the standard local password stack. Moving a custom control can change PAM jump targets.
+cp_password_stack() {
+  [[ "${MIN_LEN:-12}" =~ ^[1-9][0-9]*$ && "${PASSWORD_HISTORY:-5}" =~ ^[1-9][0-9]*$ ]] || return 1
+  awk -v quality="$2" -v history="$3" -v len="${MIN_LEN:-12}" -v keep="${PASSWORD_HISTORY:-5}" '
+    /^[ \t]*(#|$)/ { print; next }
+    /\\[ \t]*$/ || $1 != "password" || $2 ~ /^(include|substack)$/ { exit 1 }
+    {
+      comment = ""
+      if (match($0, /[ \t]*#.*/)) { comment = substr($0, RSTART); $0 = substr($0, 1, RSTART-1) }
+      m = 3
+      if ($2 ~ /^\[/) {
+        while (m <= NF && $(m-1) !~ /\]$/) m++
+        if (m > NF) exit 1
+      }
+      mod = $m
+      if (mod !~ /^pam_(unix|pwquality|pwhistory)[.]so$/) {
+        if (!unix) exit 1
+        print $0 comment; next
+      }
+      if (unix || (mod != "pam_unix.so" && $2 !~ /^(required|requisite|optional)$/)) exit 1
+      if (mod == "pam_unix.so" && $2 !~ /^(required|requisite|sufficient|\[success=[0-9]+)$/) exit 1
+      for (i = m+1; i <= NF; i++) {
+        split($i, a, "=")
+        if (a[1] == "minlen" && a[2] ~ /^[0-9]+$/ && a[2]+0 > len+0) len = a[2]
+        if (a[1] == "remember" && a[2] ~ /^[0-9]+$/ && a[2]+0 > keep+0) keep = a[2]
+      }
+      if (mod != "pam_unix.so") {
+        if (comment != "") print comment
+        next
+      }
+      unix = 1
+      if (quality) print "password requisite pam_pwquality.so retry=3 minlen=" len " enforcing=1 enforce_for_root"
+      if (history) print "password requisite pam_pwhistory.so remember=" keep " enforce_for_root" (quality ? " use_authtok" : "")
+      out = $1
+      for (i = 2; i <= m; i++) out = out " " $i
+      hash = "sha512"
+      for (i = m+1; i <= NF; i++) {
+        if ($i == "yescrypt") hash = $i
+        if ($i ~ /^(nullok|nullok_secure|use_authtok|md5|bigcrypt|blowfish|sha256|sha512|yescrypt)$/ || $i ~ /^(minlen|remember)=/) continue
+        out = out " " $i
+      }
+      # Let one module own opasswd so a change consumes just one history slot.
+      print out " " hash " minlen=" len (history ? "" : " remember=" keep) ((quality || history) ? " use_authtok" : "") comment
+    }
+    END { if (!unix) exit 1 }
+  ' "$1"
+}
+
 ensure_common_password_policy() {
-  [ -f /etc/pam.d/common-password ] || return 1
-  sed -i -E "/pam_unix\\.so/ { s/[[:space:]]+(remember|minlen)=[0-9]+//g; s/$/ remember=${PASSWORD_HISTORY:-5} minlen=${MIN_LEN:-12}/; }" /etc/pam.d/common-password
-  sed -i -E 's/[[:space:]]+nullok(_secure)?//g' /etc/pam.d/common-auth /etc/pam.d/common-password 2>/dev/null || true
-  if [ -n "$(find_pam_module pam_pwhistory.so)" ]; then
-    if grep -q 'pam_pwhistory.so' /etc/pam.d/common-password; then
-      sed -i -E "s/remember=[0-9]+/remember=${PASSWORD_HISTORY:-5}/g" /etc/pam.d/common-password
-    else
-      sed -i -E "/pam_unix\\.so/i password required pam_pwhistory.so remember=${PASSWORD_HISTORY:-5} use_authtok" /etc/pam.d/common-password
-    fi
+  local f=/etc/pam.d/common-password tmp quality=0 history=0 reason
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  ext_pam_module_path pam_pwquality.so >/dev/null && quality=1
+  ext_pam_module_path pam_pwhistory.so >/dev/null && history=1
+  tmp=$(mktemp "$f.XXXXXX") || return 1
+  if ! cp -p -- "$f" "$tmp" || ! cp_password_stack "$f" "$quality" "$history" > "$tmp" || [ ! -s "$tmp" ]; then
+    warn "Could not safely rewrite $f. Check custom PAM modules and controls."
+    rm -f -- "$tmp"; return 1
   fi
-  grep -E 'pam_unix\.so' /etc/pam.d/common-password | grep -Eq "remember=${PASSWORD_HISTORY:-5}.*minlen=${MIN_LEN:-12}|minlen=${MIN_LEN:-12}.*remember=${PASSWORD_HISTORY:-5}"
+  if reason=$(ext7_pam_bad "$tmp"); then
+    warn "Left $f unchanged: $reason"
+    rm -f -- "$tmp"; return 1
+  fi
+  if cmp -s "$f" "$tmp"; then
+    rm -f -- "$tmp"
+  elif ext_backup "$f" && mv -f -- "$tmp" "$f"; then
+    ext_change pam "$f" "enforced password quality, history and hashing"
+  else
+    rm -f -- "$tmp"; return 1
+  fi
+  f=/etc/pam.d/common-auth
+  if [ -f "$f" ] && [ ! -L "$f" ] && grep -Eq '^[[:space:]]*auth[[:space:]].*pam_unix[.]so.*[[:space:]]nullok(_secure)?([[:space:]]|$)' "$f"; then
+    ext_backup "$f" && sed -i -E '/^[[:space:]]*auth[[:space:]].*pam_unix[.]so/ s/[[:space:]]+nullok(_secure)?\b//g' "$f" || return 1
+  fi
+  [ "$quality" = 1 ] || { warn "Install libpam-pwquality to enforce complexity checks"; return 1; }
 }
 
 # =====================================================================
@@ -1946,7 +2008,7 @@ sec_pam() {
     mkdir -p /etc/security
     touch /etc/security/opasswd /etc/security/pwquality.conf
     chmod 600 /etc/security/opasswd
-    for kv in "minlen=$MIN_LEN" "difok=3" "dcredit=-1" "ucredit=-1" "lcredit=-1" "ocredit=-1" "retry=3" "maxrepeat=3" "usercheck=1" "dictcheck=1"; do
+    for kv in "minlen=$MIN_LEN" "difok=3" "dcredit=-1" "ucredit=-1" "lcredit=-1" "ocredit=-1" "retry=3" "maxrepeat=3" "maxsequence=3" "enforcing=1" "usercheck=1" "dictcheck=1"; do
       set_kv "${kv%%=*}" "${kv##*=}" /etc/security/pwquality.conf " = "
     done
     grep -qE '^[[:space:]]*enforce_for_root([[:space:]]|$)' /etc/security/pwquality.conf || echo 'enforce_for_root' >> /etc/security/pwquality.conf
@@ -2566,11 +2628,11 @@ sec_services() {
 
     if [ "$REQ_SAMBA" = "yes" ] && command -v smbd >/dev/null 2>&1 && [ -f /etc/samba/smb.conf ]; then
       cp -p /etc/samba/smb.conf /etc/samba/smb.conf.cpbak
-      set_ini "global" "server min protocol" "SMB2" /etc/samba/smb.conf
-      set_ini "global" "client min protocol" "SMB2" /etc/samba/smb.conf
-      set_ini "global" "restrict anonymous" "2" /etc/samba/smb.conf
+      set_ini "global" "server min protocol" "$(ext_smb_min_protocol /etc/samba/smb.conf server)" /etc/samba/smb.conf
+      set_ini "global" "client min protocol" "$(ext_smb_min_protocol /etc/samba/smb.conf client)" /etc/samba/smb.conf
+      [ "$SAMBA_GUEST_OK" = "yes" ] || set_ini "global" "restrict anonymous" "2" /etc/samba/smb.conf
       set_ini "global" "null passwords" "no" /etc/samba/smb.conf
-      testparm -s /etc/samba/smb.conf >/dev/null 2>&1 && { systemctl restart smbd 2>/dev/null || true; log "Hardened Samba (SMB2+, restrict anonymous=2)"; } || mv -f /etc/samba/smb.conf.cpbak /etc/samba/smb.conf
+      testparm -s /etc/samba/smb.conf >/dev/null 2>&1 && { systemctl restart smbd 2>/dev/null || true; log "Hardened Samba (SMB2 or newer)"; } || mv -f /etc/samba/smb.conf.cpbak /etc/samba/smb.conf
     fi
 
     if [ "$REQ_MYSQL" = "yes" ]; then
@@ -5806,6 +5868,20 @@ ext_smb_exec_line_bad() {
   return 1
 }
 
+# Keep a stricter dialect already required by the image, including through smb.conf includes.
+ext_smb_min_protocol() {
+  local current
+  current=$(testparm -s --parameter-name="$2 min protocol" "$1" 2>/dev/null) ||
+    current=$(awk -F= -v name="$2 min protocol" '
+      { k=tolower($1); gsub(/^[ \t]+|[ \t]+$/, "", k); gsub(/[ \t]+/, " ", k) }
+      k == name { v=toupper($2); gsub(/[ \t]/, "", v) }
+      END { print v }' "$1")
+  case "$current" in
+    SMB3|SMB3_00|SMB3_02|SMB3_11) echo "$current" ;;
+    *) echo SMB2 ;;
+  esac
+}
+
 ext_samba() {
   local f=/etc/samba/smb.conf tmp u ch=0
   [ -f "$f" ] || return 0
@@ -5833,10 +5909,14 @@ ext_samba() {
   fi
   rm -f "$tmp"
   ext_comment_lines "$f" "samba" ext_smb_exec_line_bad && ch=1
-  ext_ini_set "$f" global "restrict anonymous" 2 samba && ch=1
-  ext_ini_set "$f" global "server signing" mandatory samba && ch=1
-  ext_ini_set "$f" global "server min protocol" SMB2 samba && ch=1
+  ext_ini_set "$f" global "allow insecure wide links" no samba && ch=1
+  ext_ini_set "$f" global "usershare owner only" yes samba && ch=1
+  ext_ini_set "$f" global "client plaintext auth" no samba && ch=1
+  ext_ini_set "$f" global "server min protocol" "$(ext_smb_min_protocol "$f" server)" samba && ch=1
   if [ "${SAMBA_GUEST_OK:-no}" != "yes" ]; then
+    ext_ini_set "$f" global "restrict anonymous" 2 samba && ch=1
+    ext_ini_set "$f" global "server signing" mandatory samba && ch=1
+    ext_ini_set "$f" global "usershare allow guests" no samba && ch=1
     ext_ini_set "$f" global "map to guest" never samba && ch=1
   fi
   while IFS= read -r u <&3; do
@@ -5889,6 +5969,15 @@ ext_vsftpd() {
   ext_kv "$f" port_promiscuous NO "=" ftp && ch=1
   ext_kv "$f" xferlog_enable YES "=" ftp && ch=1
   ext_kv "$f" hide_ids YES "=" ftp && ch=1
+  ext_kv "$f" lock_upload_files YES "=" ftp && ch=1
+  ext_kv "$f" ascii_upload_enable NO "=" ftp && ch=1
+  ext_kv "$f" ascii_download_enable NO "=" ftp && ch=1
+  if ext_may_destroy; then
+    ext_kv "$f" chmod_enable NO "=" ftp && ch=1
+    ext_kv "$f" delete_failed_uploads YES "=" ftp && ch=1
+    ext_kv "$f" local_umask 077 "=" ftp && ch=1
+    if [ "$FTP_ANON_WRITE" != "yes" ]; then ext_kv "$f" anon_umask 077 "=" ftp && ch=1; fi
+  fi
   local_en=$(grep -Ei '^[[:space:]]*local_enable[[:space:]]*=' "$f" | tail -n 1 | cut -d= -f2 | tr -d '[:space:]')
   if [ "${local_en^^}" = "YES" ]; then
     ext_kv "$f" chroot_local_user YES "=" ftp && ch=1
@@ -8173,7 +8262,7 @@ ext_firefox_prefs() {
 # EXT 22: password-quality extras and a strong pam_unix hash
 # ---------------------------------------------------------------------
 ext_pwquality_extra() {
-  local f=/etc/security/pwquality.conf cp=/etc/pam.d/common-password tmp
+  local f=/etc/security/pwquality.conf
   echo -e "\n${CPX_CYAN}--- EXT: password quality extras and pam_unix hashing ---${N}"
   if [ -d /etc/security ]; then
     [ -f "$f" ] || : > "$f"
@@ -8181,29 +8270,7 @@ ext_pwquality_extra() {
       ext_conf_set "$f" gecoscheck 1 && ext_change "pam" "$f" "gecoscheck = 1" "passwords may not contain the user's full name"
     fi
   fi
-  [ -f "$cp" ] && [ ! -L "$cp" ] || return 0
-  grep -Eq '^[[:space:]]*password[[:space:]].*pam_unix[.]so' "$cp" || return 0
-  tmp=$(mktemp /tmp/cpx.XXXXXX 2>/dev/null) || return 1
-  awk '
-    /^[ \t]*password[ \t]/ && /pam_unix[.]so/ {
-      n = split($0, w, /[ \t]+/); out = ""; good = 0; weak = 0
-      for (i = 1; i <= n; i++) {
-        if (w[i] == "md5" || w[i] == "bigcrypt" || w[i] == "blowfish" || w[i] == "sha256") { weak = 1; continue }
-        if (w[i] == "sha512" || w[i] == "yescrypt") good = 1
-        if (w[i] != "") out = (out == "") ? w[i] : out " " w[i]
-      }
-      if (good && !weak) { print; next }
-      if (!good) out = out " sha512"
-      print out
-      next
-    }
-    { print }' "$cp" > "$tmp"
-  if [ -s "$tmp" ] && ! cmp -s "$tmp" "$cp"; then
-    ext_backup "$cp"
-    cat "$tmp" > "$cp"
-    ext_change "pam" "$cp" "pam_unix uses a strong password hash" "sha512/yescrypt on the pam_unix password line"
-  fi
-  rm -f "$tmp"
+  ensure_common_password_policy || ext_todo pam "Review common-password and the installed PAM modules"
   return 0
 }
 
@@ -12822,6 +12889,8 @@ ext2_accounts_pam_deep() {
     ext_kv "$f" lcredit -1 " = " pam2 || true
     ext_kv "$f" ocredit -1 " = " pam2 || true
     ext_kv "$f" maxrepeat 3 " = " pam2 || true
+    ext_kv "$f" maxsequence 3 " = " pam2 || true
+    ext_kv "$f" enforcing 1 " = " pam2 || true
     ext_kv "$f" usercheck 1 " = " pam2 || true
     ext_kv "$f" dictcheck 1 " = " pam2 || true
     if ! grep -Eq '^[[:space:]]*enforce_for_root([[:space:]]|$)' "$f"; then
@@ -13817,6 +13886,9 @@ CPX2NGX
     ext_kv "$f" space_left_action syslog " = " audit2 || true
     ext_kv "$f" admin_space_left_action suspend " = " audit2 || true
     ext_kv "$f" disk_full_action syslog " = " audit2 || true
+    ext_kv "$f" disk_error_action syslog " = " audit2 || true
+    ext_kv "$f" write_logs yes " = " audit2 || true
+    ext_kv "$f" log_group root " = " audit2 || true
   fi
 
   if command -v fail2ban-client >/dev/null 2>&1 && [ "${ENABLE_FAIL2BAN:-yes}" != "no" ]; then
@@ -13854,8 +13926,21 @@ CPX2NGX
       [ -d "${d%/managed}" ] || [ -d "$d" ] || continue
       mkdir -p "$d" 2>/dev/null || continue
       f="$d/99-cpx2.json"
-      if [ ! -f "$f" ]; then
-        cat > "$f" <<'CPX2CHR'
+      [ ! -L "$f" ] || { ext_todo browser2 "Refusing symlink $f"; continue; }
+      tmp=$(mktemp "$d/.cpx.XXXXXX") || continue
+      if python3 -c 'import json, os, sys
+p=sys.argv[1]
+pol={}
+if os.path.exists(p):
+    with open(p,encoding="utf-8-sig") as src: pol=json.load(src)
+if not isinstance(pol,dict): raise ValueError("Expected a policy object")
+want=json.load(sys.stdin)
+if sys.argv[2]=="yes":
+    for k in ("AutomaticDownloadsSetting","FileSystemReadGuardSetting","FileSystemWriteGuardSetting",
+              "WebHidGuardSetting","ClipboardSetting","UsbGuardSetting","SerialGuardSetting","WebBluetoothGuardSetting"):
+        want["Default"+k]=2
+pol.update(want)
+print(json.dumps(pol,indent=2))' "$f" "${AGGRESSIVE_AUTO:-yes}" > "$tmp" <<'CPX2CHR'
 {
   "AutofillAddressEnabled": false,
   "AutofillCreditCardEnabled": false,
@@ -13871,12 +13956,28 @@ CPX2NGX
   "MetricsReportingEnabled": false,
   "UrlKeyedAnonymizedDataCollectionEnabled": false,
   "RemoteDebuggingAllowed": false,
+  "AllowCrossOriginAuthPrompt": false,
+  "DefaultInsecureContentSetting": 2,
+  "SSLErrorOverrideAllowed": false,
+  "SafeBrowsingProceedAnywayDisabled": true,
+  "BrowserGuestModeEnabled": false,
+  "DefaultSensorsSetting": 2,
+  "DefaultNotificationsSetting": 2,
   "HttpsOnlyMode": "force_enabled"
 }
 CPX2CHR
-        chmod 644 "$f" 2>/dev/null
-        ext_change "browser2" "$f" "wrote modern Chrome/Chromium managed policy"
+      then
+        if ! cmp -s "$tmp" "$f"; then
+          if ext_backup "$f" && chmod 644 "$tmp" && mv -f -- "$tmp" "$f"; then
+            ext_change browser2 "$f" "merged Chrome/Chromium managed policy"
+          else
+            ext_fail browser2 "Could not install policy $f"
+          fi
+        fi
+      else
+        ext_todo browser2 "Cannot merge $f. Check for invalid policy JSON."
       fi
+      rm -f -- "$tmp"
     done
     for f in /etc/firefox/policies/policies.json /etc/firefox-esr/policies/policies.json /usr/lib/firefox/distribution/policies.json /usr/lib/firefox-esr/distribution/policies.json; do
       [ -d "${f%/*}" ] || continue
@@ -14016,6 +14117,14 @@ sec_ext2_health() {
   if [ -f /etc/nsswitch.conf ]; then
     out=$(grep -v '^[[:space:]]*#' /etc/nsswitch.conf | grep -E '\b(nis|nisplus|compat)\b' | head -n 2 | tr '\n' ' ')
     if [ -z "$out" ]; then ext_hc "CPX2 nsswitch.conf free of NIS/compat" PASS; else ext_hc "CPX2 nsswitch.conf free of NIS/compat" FAIL "$out"; fi
+  fi
+  if [ -f /etc/audit/auditd.conf ]; then
+    if grep -Eiq '^[[:space:]]*write_logs[[:space:]]*=[[:space:]]*yes[[:space:]]*$' /etc/audit/auditd.conf &&
+       systemctl is-active --quiet auditd 2>/dev/null && auditctl -s 2>/dev/null | grep -Eq '^enabled[[:space:]]+[12]$'; then
+      ext_hc "CPX2 auditd active with disk logging configured" PASS
+    else
+      ext_hc "CPX2 auditd active with disk logging configured" FAIL "Check auditd.conf, service status and auditctl -s"
+    fi
   fi
   if [ -f /etc/pam.d/common-account ] && [ -f /etc/pam.d/common-auth ] && grep -q 'pam_faillock.so authfail' /etc/pam.d/common-auth; then
     if grep -q 'pam_faillock.so' /etc/pam.d/common-account; then ext_hc "CPX2 pam_faillock active in common-account" PASS
@@ -15295,15 +15404,11 @@ ext5_auth_sudo_ssh_deep() {
     ext_quarantine /etc/at.deny "superseded by /etc/at.allow (CIS)" || rm -f /etc/at.deny 2>/dev/null || true
   fi
 
-  # 4) Verify /etc/pam.d/common-password enforces pwquality/pwhistory and strong minlen.
+  # 4) Compare the active stack with the enforced policy, including module order.
   f=/etc/pam.d/common-password
-  if [ -f "$f" ]; then
-    grep -Eq '^[[:space:]]*password[[:space:]].*pam_pwquality[.]so' "$f" || ext_todo "pam5" "$f lacks pam_pwquality.so"
-    grep -Eq '^[[:space:]]*password[[:space:]].*pam_pwhistory[.]so' "$f" || grep -Eq '^[[:space:]]*password[[:space:]].*pam_unix[.]so.*remember=' "$f" || ext_todo "pam5" "$f lacks password history (pam_pwhistory / remember=)"
-    line=$(grep -E '^[[:space:]]*password[[:space:]].*minlen=[0-9]+' "$f" 2>/dev/null | sed -nE 's/.*minlen=([0-9]+).*/\1/p' | head -n 1)
-    if [[ "$line" =~ ^[0-9]+$ ]] && [ "$line" -lt "${MIN_LEN:-14}" ]; then
-      ext_todo "pam5" "$f sets inline minlen=$line (< ${MIN_LEN:-14}) - raise it to match README"
-    fi
+  if ! ext_pam_module_path pam_pwquality.so >/dev/null || ! ext_pam_module_path pam_pwhistory.so >/dev/null ||
+     ! line=$(cp_password_stack "$f" 1 1) || [ "$line" != "$(cat "$f")" ]; then
+    ext_todo pam5 "Check password quality, history, and module order in $f"
   fi
 
   # 5) Check critical auth binary permissions and pkexec/chsh/chfn.
@@ -15469,6 +15574,10 @@ ext5_kernel_env_fw_deep() {
       sed -i -E 's/^([[:space:]]*tcp_listen_port[[:space:]]*=)/##\1/' /etc/audit/auditd.conf
       ext_change "audit5" "/etc/audit/auditd.conf" "network listener switched off"
     fi
+    if systemctl is-active --quiet auditd 2>/dev/null; then
+      auditctl --signal reload >/dev/null 2>&1 || systemctl reload auditd >/dev/null 2>&1 ||
+        ext_todo audit5 "Audit daemon could not reload /etc/audit/auditd.conf"
+    fi
   fi
   if command -v auditctl >/dev/null 2>&1 && systemctl is-active --quiet auditd 2>/dev/null; then
     case "$(auditctl -s 2>/dev/null)" in
@@ -15563,7 +15672,7 @@ ext5_apps_services_deep() {
   f=/etc/samba/smb.conf
   if [ -f "$f" ]; then
     ch=0
-    ext_ini_set "$f" global "client min protocol" SMB2 samba5 && ch=1 || true
+    ext_ini_set "$f" global "client min protocol" "$(ext_smb_min_protocol "$f" client)" samba5 && ch=1 || true
     ext_ini_set "$f" global "client signing" mandatory samba5 && ch=1 || true
     ext_ini_set "$f" global "deadtime" 15 samba5 && ch=1 || true
     if [ "$ch" -eq 1 ]; then

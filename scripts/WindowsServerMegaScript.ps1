@@ -666,6 +666,39 @@ function Confirm-Timed([string]$msg, [int]$timeoutSec=10) {
     }
 }
 
+function Set-CpxEventLog {
+    param([string]$Name, [long]$Minimum = 64MB, [switch]$Classic)
+    $log = $check = $null
+    try {
+        $log = Get-WinEvent -ListLog $Name -ErrorAction Stop
+        $size = [Math]::Max($Minimum, [long]$log.MaximumSizeInBytes)
+        if ($Classic) {
+            $path = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\$Name"
+            $kb = 0L
+            $old = Get-ItemPropertyValue -LiteralPath $path -Name MaxSize -ErrorAction SilentlyContinue
+            if ([long]::TryParse("$old", [ref]$kb) -and $kb -gt 0 -and $kb -le 4194240) {
+                $size = [Math]::Max($size, $kb * 1KB)
+            }
+            Set-RegProperty $path 'MaxSize' ([int]($size / 1KB))
+        }
+        if ($log.IsEnabled -and $log.MaximumSizeInBytes -ge $size) { return }
+        $before = "enabled=$($log.IsEnabled) size=$($log.MaximumSizeInBytes)"
+        if (-not $log.IsEnabled) { $log.IsEnabled = $true }
+        if ($log.MaximumSizeInBytes -lt $size) { $log.MaximumSizeInBytes = $size }
+        $log.SaveChanges()
+        $check = Get-WinEvent -ListLog $Name -ErrorAction Stop
+        if (-not $check.IsEnabled -or $check.MaximumSizeInBytes -lt $size) { throw 'Verification failed' }
+        if (-not $Classic) { Add-CpxChange 'Logging' $Name $before "enabled, size=$($check.MaximumSizeInBytes)" -Quiet }
+    } catch {
+        if (-not $Classic -and $null -eq $log -and $_.FullyQualifiedErrorId -like 'NoMatchingLogsFound*') { return }
+        $msg = "Check event log $Name - $($_.Exception.Message)"
+        if ($Classic) { Warn $msg } else { Add-CpxTodo $msg }
+    } finally {
+        if ($check) { $check.Dispose() }
+        if ($log) { $log.Dispose() }
+    }
+}
+
 function Set-RegProperty {
     param([string]$Path, [string]$Name, $Value, [string]$Type='DWord')
     try {
@@ -2184,17 +2217,13 @@ if (Confirm-Prompt "Enable full audit logging across all subcategories?") {
         Set-Service -Name EventLog -StartupType Automatic -ErrorAction SilentlyContinue
         if ($evtSvc.Status -ne 'Running') { Start-Service -Name EventLog -ErrorAction SilentlyContinue }
     }
-    Set-RegProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\Security' 'MaxSize' 196608
+    Set-CpxEventLog 'Security' 192MB -Classic
     Set-RegProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\Security' 'Retention' '0' 'String'
-    Set-RegProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\Application' 'MaxSize' 32768
+    Set-CpxEventLog 'Application' 32MB -Classic
     Set-RegProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\Application' 'Retention' '0' 'String'
-    Set-RegProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\System' 'MaxSize' 32768
+    Set-CpxEventLog 'System' 32MB -Classic
     Set-RegProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\System' 'Retention' '0' 'String'
-    Set-RegProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\Setup' 'MaxSize' 32768
-    wevtutil sl Security /ms:201326592 2>$null | Out-Null
-    wevtutil sl Application /ms:33554432 2>$null | Out-Null
-    wevtutil sl System /ms:33554432 2>$null | Out-Null
-    wevtutil sl Setup /ms:33554432 2>$null | Out-Null
+    Set-CpxEventLog 'Setup' 32MB -Classic
     Info "Configured Event Log sizes (Security=192MB, App/System/Setup=32MB) and command-line process auditing"
 }
 
@@ -2226,7 +2255,10 @@ if (Confirm-Prompt "Apply Windows Server Security Options, LSA, CAD & LDAP Harde
     Set-RegProperty "$lsa\MSV1_0" 'AuditReceivingNTLMTraffic' 2
     Set-RegProperty "$lsa\pku2u" 'AllowOnlineID' 0
     Set-RegProperty "$lsa\Kerberos\Parameters" 'SupportedEncryptionTypes' 2147483640
-    Set-RegProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LDAP' 'LDAPClientIntegrity' 1
+    $ldapPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\LDAP'
+    if ((Get-ItemPropertyValue -LiteralPath $ldapPath -Name LDAPClientIntegrity -ErrorAction SilentlyContinue) -ne 2) {
+        Set-RegProperty $ldapPath 'LDAPClientIntegrity' 1
+    }
     Set-RegProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\CredSSP\Parameters' 'AllowEncryptionOracle' 0
 
     # UAC max, Legal Notice & CAD
@@ -4316,12 +4348,14 @@ function Open-CpxRegKey([string]$Path, [bool]$Writable) {
     } finally { $base.Close() }
 }
 
-function Get-CpxRegValue([string]$Path, [string]$Name) {
+function Get-CpxRegValue([string]$Path, [string]$Name, [ref]$Kind) {
+    if ($null -ne $Kind) { $Kind.Value = $null }
     $k = $null
     try {
         $k = Open-CpxRegKey $Path $false
         if ($null -eq $k) { return $null }
         if (@($k.GetValueNames()) -notcontains $Name) { return $null }
+        if ($null -ne $Kind) { $Kind.Value = $k.GetValueKind($Name).ToString() }
         $val = $k.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         if ($val -is [array]) { return , $val }
         return $val
@@ -4341,10 +4375,11 @@ function Set-CpxReg {
         if ($Type -eq 'DWord') { $Value = ConvertTo-CpxDword $Value }
         if ($Type -eq 'MultiString') { $Value = [string[]]@($Value | Where-Object { $null -ne $_ }) }
     } catch { Warn "EXT: bad value for $Path\$Name"; return }
-    $before = Get-CpxRegValue $Path $Name
+    $kind = $null
+    $before = Get-CpxRegValue $Path $Name ([ref]$kind)
     if ($IfAbsent -and $null -ne $before) { return }
     if (-not $NoVerify) { $script:CpxExpect.Add([pscustomobject]@{ Path = $Path; Name = $Name; Value = $Value; Type = $Type }) }
-    if ($null -ne $before -and (Test-CpxValueEqual $before $Value)) { return }
+    if ($kind -eq $Type -and $null -ne $before -and (Test-CpxValueEqual $before $Value)) { return }
     $k = $null
     try {
         $k = Open-CpxRegKey $Path $true
@@ -4358,14 +4393,52 @@ function Set-CpxReg {
     }
 }
 
+function Set-CpxSmbPolicy([ValidateSet('Server','Client')][string]$Role) {
+    $want = [ordered]@{
+        RequireSecuritySignature = $true
+        EnableSecuritySignature = $true
+        AuditInsecureGuestLogon = $true
+    }
+    if ($Role -eq 'Server') {
+        $want.EnableSMB2Protocol = $true
+        $want.EnableSMB1Protocol = $false
+        $want.RejectUnencryptedAccess = $true
+        $want.AuditSmb1Access = $true
+        $want.AuditClientDoesNotSupportEncryption = $true
+        $want.AuditClientDoesNotSupportSigning = $true
+    } else {
+        $want.EnableInsecureGuestLogons = $false
+        $want.EnableMailslots = $false
+        $want.AuditServerDoesNotSupportEncryption = $true
+        $want.AuditServerDoesNotSupportSigning = $true
+    }
+    try {
+        $setter = Get-Command "Set-Smb${Role}Configuration" -ErrorAction SilentlyContinue
+        if (-not $setter) { return }
+        $getter = Get-Command "Get-Smb${Role}Configuration" -ErrorAction Stop
+        $before = & $getter -ErrorAction Stop
+        foreach ($k in $want.Keys) {
+            if (-not $setter.Parameters.ContainsKey($k) -or -not $before.PSObject.Properties[$k]) { continue }
+            if ("$($before.$k)" -eq "$($want[$k])") { continue }
+            $sp = @{}
+            $sp[$k] = $want[$k]
+            try {
+                & $setter @sp -Force -Confirm:$false -ErrorAction Stop
+                $after = & $getter -ErrorAction Stop
+                if ("$($after.$k)" -ne "$($want[$k])") { throw 'Verification failed' }
+                Add-CpxChange 'SMB' "SMB $Role $k" "$($before.$k)" "$($after.$k)"
+            } catch { Add-CpxTodo "Check SMB $Role $k - $($_.Exception.Message)" }
+        }
+    } catch { Add-CpxTodo "Check SMB $Role configuration - $($_.Exception.Message)" }
+}
+
 function Set-CpxRegMin {
     # Raises a numeric value to at least $Minimum; never lowers a larger (stricter) setting.
     param([string]$Path, [string]$Name, [int64]$Minimum, [string]$Area = 'Registry')
     $cur = Get-CpxRegValue $Path $Name
     $curN = [int64]0
     if ($null -ne $cur -and -not ($cur -is [array]) -and [int64]::TryParse("$cur", [ref]$curN) -and $curN -ge $Minimum) {
-        $script:CpxExpect.Add([pscustomobject]@{ Path = $Path; Name = $Name; Value = (ConvertTo-CpxDword $curN); Type = 'DWord' })
-        return
+        if ($curN -le [uint32]::MaxValue) { $Minimum = $curN }
     }
     Set-CpxReg $Path $Name $Minimum 'DWord' -Area $Area
 }
@@ -5309,15 +5382,16 @@ function Invoke-CpxHealth {
     foreach ($e in $script:CpxExpect) { $latest["$($e.Path)|$($e.Name)".ToLowerInvariant()] = $e }
     foreach ($e in $latest.Values) {
         $total++
-        $cur = Get-CpxRegValue $e.Path $e.Name
-        if ($null -eq $cur -or -not (Test-CpxValueEqual $cur $e.Value)) {
+        $kind = $null
+        $cur = Get-CpxRegValue $e.Path $e.Name ([ref]$kind)
+        if ($kind -ne $e.Type -or $null -eq $cur -or -not (Test-CpxValueEqual $cur $e.Value)) {
             # A Group Policy refresh can delete or revert values; put them back once.
             $reasserted.Add(("{0}\{1} ({2} -> {3})" -f $e.Path, $e.Name, (Format-CpxValue $cur), (Format-CpxValue $e.Value)))
             Set-CpxReg $e.Path $e.Name $e.Value $e.Type -Area 'Reassert' -NoVerify -Quiet
-            $cur = Get-CpxRegValue $e.Path $e.Name
+            $cur = Get-CpxRegValue $e.Path $e.Name ([ref]$kind)
         }
-        if ($null -ne $cur -and (Test-CpxValueEqual $cur $e.Value)) { $ok++ }
-        else { $bad.Add(("{0}\{1} want {2} have {3}" -f $e.Path, $e.Name, (Format-CpxValue $e.Value), (Format-CpxValue $cur))) }
+        if ($kind -eq $e.Type -and $null -ne $cur -and (Test-CpxValueEqual $cur $e.Value)) { $ok++ }
+        else { $bad.Add(("{0}\{1} want {2} ({4}) have {3} ({5})" -f $e.Path, $e.Name, (Format-CpxValue $e.Value), (Format-CpxValue $cur), $e.Type, $kind)) }
     }
     if ($reasserted.Count -gt 0) {
         Info "EXT: re-applied $($reasserted.Count) value(s) that changed after the policy refresh"
@@ -5481,10 +5555,15 @@ $script:CpxWebShellLeft = @()
         Set-CpxReg "$lsaKey\MSV1_0" 'NTLMMinClientSec' 537395200 -Area 'SecurityOptions'
         Set-CpxReg "$lsaKey\MSV1_0" 'NTLMMinServerSec' 537395200 -Area 'SecurityOptions'
         Set-CpxReg "$lsaKey\MSV1_0" 'AuditReceivingNTLMTraffic' 2 -Area 'SecurityOptions'
-        Set-CpxReg "$lsaKey\MSV1_0" 'RestrictSendingNTLMTraffic' 1 -Area 'SecurityOptions'
+        if ($EnableNTLMRestriction) {
+            Set-CpxReg "$lsaKey\MSV1_0" 'RestrictSendingNTLMTraffic' 2 -Area 'SecurityOptions'
+            Set-CpxReg "$lsaKey\MSV1_0" 'RestrictReceivingNTLMTraffic' 2 -Area 'SecurityOptions'
+        } else {
+            Set-CpxRegMin "$lsaKey\MSV1_0" 'RestrictSendingNTLMTraffic' 1 -Area 'SecurityOptions'
+        }
         Set-CpxReg "$lsaKey\pku2u" 'AllowOnlineID' 0 -Area 'SecurityOptions'
         Set-CpxReg "$sysPol\Kerberos\Parameters" 'SupportedEncryptionTypes' 2147483640 -Area 'SecurityOptions'
-        Set-CpxReg 'HKLM:\SYSTEM\CurrentControlSet\Services\LDAP' 'LDAPClientIntegrity' 1 -Area 'SecurityOptions'
+        Set-CpxRegMin 'HKLM:\SYSTEM\CurrentControlSet\Services\LDAP' 'LDAPClientIntegrity' 1 -Area 'SecurityOptions'
         Set-CpxReg 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest' 'UseLogonCredential' 0 -Area 'SecurityOptions'
         Set-CpxReg 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest' 'Negotiate' 0 -Area 'SecurityOptions'
         Set-CpxReg 'HKLM:\SYSTEM\CurrentControlSet\Control\SAM' 'RelaxMinimumPasswordLengthLimits' 1 -Area 'SecurityOptions'
@@ -5607,6 +5686,12 @@ $script:CpxWebShellLeft = @()
             @('MaxIdleTime', 900000), @('MaxDisconnectionTime', 60000), @('DeleteTempDirsOnExit', 1),
             @('PerSessionTempDir', 1), @('fSingleSessionPerUser', 1)
         )) { Set-CpxReg $tsPol $kv[0] $kv[1] -Area 'RemoteDesktop' }
+        if ($script:CpxAggressive) {
+            Set-CpxReg $tsPol 'fDisableClip' 1 -Area 'RemoteDesktop'
+            Set-CpxReg $tsPol 'fDisableAudioCapture' 1 -Area 'RemoteDesktop'
+            Set-CpxReg $tsPol 'fDisableCameraRedir' 1 -Area 'RemoteDesktop'
+            if (-not $cpxPrintNeeded) { Set-CpxReg $tsPol 'fDisableCpm' 1 -Area 'RemoteDesktop' }
+        }
 
         foreach ($prof in @('DomainProfile', 'PrivateProfile', 'PublicProfile')) {
             $fp = "HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\$prof"
@@ -5658,6 +5743,13 @@ $script:CpxWebShellLeft = @()
             Set-CpxReg $bk 'DefaultPopupsSetting' 2 -Area 'Browser'
             Set-CpxReg $bk 'SSLVersionMin' 'tls1.2' 'String' -Area 'Browser'
             Set-CpxReg $bk 'BrowserGuestModeEnabled' 0 -Area 'Browser'
+            Set-CpxReg $bk 'AllowCrossOriginAuthPrompt' 0 -Area 'Browser'
+            Set-CpxReg $bk 'DefaultInsecureContentSetting' 2 -Area 'Browser'
+            if ($script:CpxAggressive) {
+                foreach ($guard in 'DefaultAutomaticDownloadsSetting', 'DefaultFileSystemReadGuardSetting', 'DefaultWebHidGuardSetting', 'DefaultClipboardSetting') {
+                    Set-CpxReg $bk $guard 2 -Area 'Browser'
+                }
+            }
         }
         Set-CpxReg $chromeKey 'RemoteAccessHostFirewallTraversal' 0 -Area 'Browser'
         Set-CpxRegMin $chromeKey 'SafeBrowsingProtectionLevel' 1 -Area 'Browser'
@@ -5766,30 +5858,8 @@ $script:CpxWebShellLeft = @()
     # -----------------------------------------------------------------
     # C. SMB server/client configuration through the SMB cmdlets
     # -----------------------------------------------------------------
-    try {
-        $smbS = Get-Command Set-SmbServerConfiguration -ErrorAction SilentlyContinue
-        if ($smbS) {
-            $smbCfg = Get-SmbServerConfiguration -ErrorAction Stop
-            $smbWant = [ordered]@{ EnableSMB1Protocol = $false; RequireSecuritySignature = $true; EnableSecuritySignature = $true; AuditSmb1Access = $true; RejectUnencryptedAccess = $true }
-            foreach ($k in @($smbWant.Keys)) {
-                if (-not $smbS.Parameters.ContainsKey($k) -or -not $smbCfg.PSObject.Properties[$k]) { continue }
-                if ("$($smbCfg.$k)" -eq "$($smbWant[$k])") { continue }
-                $sp = @{}; $sp[$k] = $smbWant[$k]
-                try { Set-SmbServerConfiguration @sp -Force -Confirm:$false -ErrorAction Stop; Add-CpxChange 'SMB' "SMB server $k" "$($smbCfg.$k)" "$($smbWant[$k])" } catch {}
-            }
-        }
-        $smbC = Get-Command Set-SmbClientConfiguration -ErrorAction SilentlyContinue
-        if ($smbC) {
-            $smbCl = Get-SmbClientConfiguration -ErrorAction Stop
-            $smbCWant = [ordered]@{ RequireSecuritySignature = $true; EnableSecuritySignature = $true; EnableInsecureGuestLogons = $false }
-            foreach ($k in @($smbCWant.Keys)) {
-                if (-not $smbC.Parameters.ContainsKey($k) -or -not $smbCl.PSObject.Properties[$k]) { continue }
-                if ("$($smbCl.$k)" -eq "$($smbCWant[$k])") { continue }
-                $sp = @{}; $sp[$k] = $smbCWant[$k]
-                try { Set-SmbClientConfiguration @sp -Force -Confirm:$false -ErrorAction Stop; Add-CpxChange 'SMB' "SMB client $k" "$($smbCl.$k)" "$($smbCWant[$k])" } catch {}
-            }
-        }
-    } catch { Warn "EXT step C (SMB cmdlets) error: $($_.Exception.Message)" }
+    Set-CpxSmbPolicy Server
+    Set-CpxSmbPolicy Client
 
     # -----------------------------------------------------------------
     # D. Defender: complete ASR rule set, threat-action overrides, MAPS
@@ -6790,17 +6860,20 @@ $script:CpxWebShellLeft = @()
     # L. Operational event logs used by graders and forensics
     # -----------------------------------------------------------------
     try {
-        foreach ($ln in @('Microsoft-Windows-PowerShell/Operational', 'Microsoft-Windows-TaskScheduler/Operational', 'Microsoft-Windows-Windows Defender/Operational', 'Microsoft-Windows-Windows Firewall With Advanced Security/Firewall')) {
-            $logInfo = (@(& wevtutil.exe gl $ln 2>$null) -join "`n")
-            if (-not $logInfo) { continue }
-            $en = $logInfo -match '(?im)^enabled:\s*true'
-            $ms2 = [int64]0
-            if ($logInfo -match '(?im)^\s*maxSize:\s*(\d+)') { $ms2 = [int64]$Matches[1] }
-            if (-not $en -or $ms2 -lt 67108864) {
-                & wevtutil.exe sl $ln /e:true /ms:67108864 2>&1 | Out-Null
-                if ($LASTEXITCODE -eq 0) { Add-CpxChange 'Logging' "Event log $ln enabled at 64 MB" "enabled=$en size=$ms2" 'enabled, 64 MB' }
-            }
-        }
+        foreach ($channel in @(
+            'PowerShell/Operational', 'TaskScheduler/Operational', 'Windows Defender/Operational',
+            'Windows Firewall With Advanced Security/Firewall', 'PrintService/Operational',
+            'Bits-Client/Operational', 'CAPI2/Operational', 'SMBServer/Security', 'SMBClient/Security',
+            'WinRM/Operational', 'TerminalServices-RemoteConnectionManager/Operational', 'CodeIntegrity/Operational',
+            'Security-Mitigations/KernelMode', 'Security-Mitigations/UserMode', 'Sysmon/Operational',
+            'SMBServer/Audit', 'NTLM/Operational', 'WMI-Activity/Operational', 'PowerShell/Admin',
+            'AppLocker/EXE and DLL', 'AppLocker/MSI and Script', 'DNS-Client/Operational',
+            'AppLocker/Packaged app-Deployment', 'AppLocker/Packaged app-Execution',
+            'TerminalServices-LocalSessionManager/Operational', 'WindowsUpdateClient/Operational',
+            'GroupPolicy/Operational', 'DeviceGuard/Operational', 'DriverFrameworks-UserMode/Operational',
+            'SMBClient/Connectivity', 'SMBServer/Operational'
+        )) { Set-CpxEventLog "Microsoft-Windows-$channel" }
+        Set-CpxEventLog 'OpenSSH/Operational'
     } catch { Warn "EXT step L (event logs) error: $($_.Exception.Message)" }
 
     # -----------------------------------------------------------------
@@ -7969,7 +8042,7 @@ if (-not $AuditOnly -and -not $SelfTest -and (Confirm-Prompt "Re-apply critical 
     Set-RegProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging' 'EnableScriptBlockLogging' 1
     Set-RegProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ModuleLogging' 'EnableModuleLogging' 1
     Set-RegProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ModuleLogging\ModuleNames' '*' '*' 'String'
-    Set-RegProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\Security' 'MaxSize' 196608
+    Set-CpxEventLog 'Security' 192MB -Classic
 
     # Remove common policy switches that explicitly turn Defender protection off,
     # then reassert supported engine settings without touching CCS exclusions.
