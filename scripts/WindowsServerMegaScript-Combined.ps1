@@ -394,9 +394,19 @@ function Remove-ProhibitedSoftware {
         'NetSupport', 'UltraViewer', 'AeroAdmin', 'Zoho Assist', 'Hola VPN', 'Windscribe', 'CyberGhost', 'TunnelBear', 'WebTorrent', 'BitComet', 'BitLord', 'BiglyBT',
         'Tixati', 'Tribler', 'Soulseek', 'Popcorn Time', 'GOG Galaxy', 'Ubisoft Connect', 'League of Legends', 'Riot Client', 'Riot Vanguard', 'Valorant', 'OpenTTD',
         'NiceHash', 'XMRig', 'MinerGate', 'Cudo Miner', 'Kryptex', 'Keylogger', 'Kidlogger', 'Spyrix', 'Refog', 'Ardamax', 'SpyAgent', 'Web Companion', 'Ask Toolbar',
-        'Segurazo', 'ByteFence', 'Reimage', 'Restoro', 'Wave Browser', 'OneLaunch', 'DriverPack', 'SlimCleaner', 'MyCleanPC', 'Serv-U', 'Xlight FTP', 'Cerberus FTP', 'Wing FTP', 'Core FTP Server'
+        'Segurazo', 'ByteFence', 'Reimage', 'Restoro', 'Wave Browser', 'OneLaunch', 'DriverPack', 'SlimCleaner', 'MyCleanPC', 'Serv-U', 'Xlight FTP', 'Cerberus FTP', 'Wing FTP', 'Core FTP Server',
+        # more games, shops and emulators
+        'Rockstar Games', 'World of Warcraft', 'Hearthstone', 'Overwatch', 'Fortnite', 'World of Tanks', 'World of Warships', 'Wargaming.net', 'War Thunder', 'Crossout', 'Genshin Impact', 'EA app', 'EA Desktop', 'EA Games',
+        'Overwolf', 'CurseForge', 'Lunar Client', 'Badlion', 'TLauncher', 'Prism Launcher', 'MultiMC', 'Playnite', 'RetroArch', 'Dolphin Emulator', 'PCSX2', 'RPCS3', 'BlueStacks', 'NoxPlayer', 'LDPlayer', 'Unity Web Player',
+        '0 A.D.', 'Hedgewars', 'Warzone 2100', 'Teeworlds', 'AssaultCube', 'Xonotic', 'Armagetron', 'Frozen Bubble', 'Sauerbraten', 'Red Eclipse', 'OpenArena', 'Doomsday Engine', 'Among Us', 'Terraria', 'Stardew Valley', 'osu!',
+        # more remote control, spying and attack tools
+        'DWAgent', 'RemotePC', 'ISL AlwaysOn', 'HopToDesk', 'Iperius Remote', 'LiteManager', 'Tactical RMM', 'Atera', 'Syncro', 'Action1', 'freeSSHd', 'Bitvise SSH Server', 'NetBus', 'DarkComet', 'Quasar', 'Cobalt Strike',
+        'NetworkMiner', 'Havij', 'Reaver', 'Wifite', 'Nemesis', 'NirSoft', 'Actual Spy', 'Perfect Keylogger', 'FlexiSPY', 'mSpy', 'Proxifier', 'PicoTorrent', 'Halite', 'Free Download Manager',
+        # more junk programs
+        'Driver Updater', 'DriverUpdate', 'PC Accelerate', 'PC Cleaner', 'RegClean', 'WinZip Driver Updater', 'Outbyte', 'PC HelpSoft', 'Browser Assistant', 'Shopping Assistant', 'Toolbar', 'Yahoo Toolbar', 'Babylon', 'Conduit', 'WeatherBug'
     )
     $prohibited = @($baseProhibited + $ExtraList | Select-Object -Unique | Where-Object { $_ })
+    $script:CpProhibited = $prohibited
     $uninstKeys = @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -3673,40 +3683,122 @@ if (Confirm-Prompt "Configure automatic Windows Updates, Browser Policies (Edge/
     if (-not $SkipWindowsUpdateInstall) {
         $wuScript = 'C:\CP-Notes\wu-install.ps1'
         $wuBody = @'
+# Installs every Windows update, and updates for other Microsoft programs. Started by the hardening script.
+# After a restart, run it again: powershell -ExecutionPolicy Bypass -File C:\CP-Notes\wu-install.ps1
 $ErrorActionPreference = 'Continue'
 $log = 'C:\CP-Notes\wu-install.log'
 try { [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch {}
-function Test-Room($gb) { $f = 99; try { $f = (New-Object System.IO.DriveInfo 'C').AvailableFreeSpace / 1GB } catch {}; if ($f -lt $gb) { L ('Stopped: only {0:n1} GB free on drive C. Free some space, then use Settings > Windows Update.' -f $f); exit 0 } }
 function L($m) { "$((Get-Date).ToString('s')) $m" | Out-File -FilePath $log -Append -Encoding ASCII }
-try {
-    $session = New-Object -ComObject Microsoft.Update.Session
-    $searcher = $session.CreateUpdateSearcher()
-    L 'Searching for updates...'
-    $found = $searcher.Search("IsInstalled=0 and Type='Software' and IsHidden=0")
-    L ("Found {0} update(s)" -f $found.Updates.Count)
-    if ($found.Updates.Count -eq 0) { L 'Nothing to install.'; exit 0 }
-    $toDownload = New-Object -ComObject Microsoft.Update.UpdateColl
-    foreach ($u in $found.Updates) {
-        if (-not $u.EulaAccepted) { $u.AcceptEula() }
-        [void]$toDownload.Add($u)
-        L ("Queued: {0}" -f $u.Title)
+function Test-Room($gb) { $f = 99; try { $f = (New-Object System.IO.DriveInfo 'C').AvailableFreeSpace / 1GB } catch {}; if ($f -lt $gb) { L ('Stopped: only {0:n1} GB free on drive C. Free some space, then use Settings > Windows Update.' -f $f); L 'CP_WINDOWS_UPDATES_REVIEW'; exit 0 } }
+function New-List($items) { $c = New-Object -ComObject Microsoft.Update.UpdateColl; foreach ($i in $items) { [void]$c.Add($i) }; return , $c }
+function Get-SkipReason($u) {
+    # A new Windows version takes an hour and restarts several times; a preview is a test version.
+    if (@($u.Categories | Where-Object { $_.CategoryID -eq '3689bdc8-b205-4af4-8d4d-a63924c5e9d5' }).Count -gt 0 -or $u.Title -match '(?i)^(Feature update to|Upgrade to) Windows|^Windows 1\d, version ') { return 'a new Windows version' }
+    if ($u.Title -match '(?i)\bPreview\b') { return 'a preview version' }
+    try { if ($u.InstallationBehavior.CanRequestUserInput) { return 'it asks questions while installing' } } catch {}
+    return ''
+}
+$session = $null
+$mu = '7971f918-a847-4430-9279-4a52d1efe18d'; $haveMu = $false
+function Connect-Update {
+    # The Microsoft Update service also covers .NET, Office, SQL Server, Visual C++ and other Microsoft programs.
+    try { $sm = New-Object -ComObject Microsoft.Update.ServiceManager; [void]$sm.AddService2($mu, 7, ''); $script:haveMu = $true } catch { L "Only Windows itself can be searched: $($_.Exception.Message)" }
+    $script:session = New-Object -ComObject Microsoft.Update.Session
+}
+function Find-Update {
+    # Returns the updates that are not installed. Repairs the update service when it does not answer.
+    for ($try = 1; $try -le 5; $try++) {
+        try {
+            if (-not $script:session) { Connect-Update }
+            $s = $script:session.CreateUpdateSearcher()
+            if ($script:haveMu -and $try -le 2) { $s.ServerSelection = 3; $s.ServiceID = $mu } elseif ($try -eq 3) { $s.ServerSelection = 2 }
+            $r = $s.Search("IsInstalled=0 and Type='Software'")
+            return , @($r.Updates | ForEach-Object { $_ })
+        } catch {
+            $why = $_.Exception.Message
+            L "Search $try failed: $why"
+            $script:session = $null
+            if ($try -eq 2 -or $try -eq 4) {
+                Stop-Service -Name wuauserv, bits -Force -ErrorAction SilentlyContinue
+                if ($try -eq 4 -and $why -notmatch '(?i)80072E|8024402C|80240438|80072F') {
+                    # A damaged download folder is the usual cause. Windows builds a new one.
+                    try { Rename-Item -LiteralPath "$env:SystemRoot\SoftwareDistribution" -NewName ('SoftwareDistribution.old' + (Get-Date -Format 'HHmmss')) -ErrorAction Stop; L 'Windows builds its download folder anew' } catch { L "The download folder is in use: $($_.Exception.Message)" }
+                }
+                foreach ($n in 'bits', 'wuauserv') { Set-Service -Name $n -StartupType Manual -ErrorAction SilentlyContinue; Start-Service -Name $n -ErrorAction SilentlyContinue }
+            }
+            Start-Sleep -Seconds 20
+        }
     }
-    $dl = $session.CreateUpdateDownloader()
-    $dl.Updates = $toDownload
-    Test-Room 3
-    L 'Downloading...'
-    [void]$dl.Download()
-    $toInstall = New-Object -ComObject Microsoft.Update.UpdateColl
-    foreach ($u in $found.Updates) { if ($u.IsDownloaded) { [void]$toInstall.Add($u) } }
-    L ("Installing {0} downloaded update(s)..." -f $toInstall.Count)
-    if ($toInstall.Count -gt 0) {
+    return $null
+}
+$tries = @{}; $bad = @{}; $good = 0; $restart = $false; $corrupt = $false
+function Install-Set($set) {
+    # Downloads and installs a set of updates. When the whole set fails, each update gets its own try.
+    if ($set.Count -eq 0) { return }
+    try {
+        Test-Room 3
+        $dl = $script:session.CreateUpdateDownloader(); $dl.Updates = New-List $set
+        L ('Downloading {0} update(s)...' -f $set.Count)
+        [void]$dl.Download()
+        $ready = @($set | Where-Object { $_.IsDownloaded })
+        foreach ($u in @($set | Where-Object { -not $_.IsDownloaded })) { $script:bad[$u.Title] = 'could not be downloaded' }
+        if ($ready.Count -eq 0) { return }
         Test-Room 2
-        $inst = $session.CreateUpdateInstaller()
-        $inst.Updates = $toInstall
+        $inst = $script:session.CreateUpdateInstaller(); $inst.Updates = New-List $ready
+        for ($w = 0; $w -lt 20 -and $inst.IsBusy; $w++) { L 'Another installation is running, waiting...'; Start-Sleep -Seconds 60 }
+        L ('Installing {0} update(s)...' -f $ready.Count)
         $res = $inst.Install()
-        L ("Install finished. ResultCode={0} RebootRequired={1}" -f $res.ResultCode, $res.RebootRequired)
+        for ($i = 0; $i -lt $ready.Count; $i++) {
+            $ur = $res.GetUpdateResult($i)
+            if ($ur.ResultCode -in 2, 3) { $script:good++; $script:bad.Remove($ready[$i].Title); L "Installed: $($ready[$i].Title)" }
+            else {
+                $hr = '0x{0:X8}' -f $ur.HResult
+                $script:bad[$ready[$i].Title] = "error $hr"
+                L "NOT installed ($hr): $($ready[$i].Title)"
+                if ($hr -in '0x80073712', '0x800F081F', '0x800F0831', '0x800736CC') { $script:corrupt = $true }
+            }
+        }
+        if ($res.RebootRequired) { $script:restart = $true }
+    } catch {
+        L "Error: $($_.Exception.Message)"
+        if ($set.Count -gt 1) { foreach ($u in $set) { if (-not $script:restart) { Install-Set @($u) } } }
+        else { $script:bad[$set[0].Title] = $_.Exception.Message }
     }
-} catch { L ("ERROR: {0}" -f $_.Exception.Message) }
+}
+$searched = $false
+for ($pass = 1; $pass -le 4 -and -not $restart; $pass++) {
+    L "Searching for updates (round $pass)..."
+    $found = Find-Update
+    if ($null -eq $found) { L 'The update service does not answer. Check the internet connection, then use Settings > Windows Update.'; break }
+    $searched = $true
+    $todo = @()
+    foreach ($u in $found) {
+        $why = Get-SkipReason $u
+        if ($why) { if ($pass -eq 1) { L "Left out ($why): $($u.Title)" }; continue }
+        if ($tries[$u.Title] -ge 2) { continue }
+        $tries[$u.Title] = 1 + [int]$tries[$u.Title]
+        if ($u.IsHidden) { try { $u.IsHidden = $false; L "Was hidden, shown again: $($u.Title)" } catch {} }
+        try { if (-not $u.EulaAccepted) { $u.AcceptEula() } } catch {}
+        L "Queued: $($u.Title)"
+        $todo += $u
+    }
+    if ($todo.Count -eq 0) { L 'Nothing more to install.'; break }
+    # Some updates (for the update service itself) must be installed alone, and first.
+    $alone = @($todo | Where-Object { $_.InstallationBehavior.Impact -eq 2 })
+    foreach ($u in $alone) { if (-not $restart) { Install-Set @($u) } }
+    if (-not $restart) { Install-Set @($todo | Where-Object { $_.InstallationBehavior.Impact -ne 2 }) }
+    if ($corrupt -and -not $restart) {
+        $corrupt = $false
+        L 'Windows files are damaged, repairing them (this can take 15 minutes)...'
+        & "$env:SystemRoot\System32\dism.exe" /Online /Cleanup-Image /RestoreHealth /NoRestart | Out-Null
+        L "Repair finished with code $LASTEXITCODE"
+    }
+}
+L ('Result: {0} installed, {1} not installed' -f $good, $bad.Count)
+foreach ($t in $bad.Keys) { L "  still missing ($($bad[$t])): $t" }
+if ($restart) { L 'Restart the VM when it is safe (check your score first). Then run C:\CP-Notes\wu-install.ps1 once more: some updates only appear after a restart.'; L 'CP_WINDOWS_UPDATES_RESTART_NEEDED' }
+elseif ($searched -and $bad.Count -eq 0) { L 'CP_WINDOWS_UPDATES_DONE' }
+else { L 'CP_WINDOWS_UPDATES_REVIEW' }
 '@
         try {
             Set-Content -Path $wuScript -Value $wuBody -Encoding ASCII -Force -ErrorAction Stop
@@ -4648,11 +4740,17 @@ function Disable-CpxService([string]$Name, [string]$Why) {
         if ($dep -and (Test-CpxKeep $dep.Name)) { Info "EXT: kept $Name because required service $($dep.Name) depends on it"; return }
     }
     $before = "$($svc.StartType)/$($svc.Status)"
-    if ("$($svc.StartType)" -eq 'Disabled' -and "$($svc.Status)" -eq 'Stopped') { return }
+    if ("$($svc.Status)" -eq 'Stopped' -and ("$($svc.StartType)" -eq 'Disabled' -or "$(Get-CpxRegValue "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" 'Start')" -eq '4')) { return }
     try { Set-Service -Name $Name -StartupType Disabled -ErrorAction Stop }
     catch { & sc.exe config "$Name" start= disabled 2>&1 | Out-Null }
     if ("$($svc.Status)" -ne 'Stopped') { Stop-Service -Name $Name -Force -NoWait -ErrorAction SilentlyContinue }
     $after = Get-Service -Name $Name -ErrorAction SilentlyContinue
+    if ($after -and "$($after.StartType)" -ne 'Disabled') {
+        # Its permissions were changed so that nobody can configure it: write the start type itself
+        Set-CpxReg "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" 'Start' 4 -Area 'Services' -NoVerify -Quiet
+        $after = Get-Service -Name $Name -ErrorAction SilentlyContinue
+        if ("$(Get-CpxRegValue "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" 'Start')" -eq '4') { Add-CpxChange 'Services' "Disabled $Name in the registry, it is off after the next restart ($Why)" $before 'Disabled'; return }
+    }
     $afterText = if ($after) { "$($after.StartType)" } else { 'unknown' }
     Add-CpxChange 'Services' "Disabled $Name ($Why)" $before $afterText
 }
@@ -5059,6 +5157,207 @@ function Get-CpxHostsPlan([string[]]$Lines) {
         $kept.Add("$hl")
     }
     return [pscustomobject]@{ Kept = $kept.ToArray(); Removed = $removed; Other = $other }
+}
+
+# ---------------------------------------------------------------------
+# Update every program on this computer, after everything else is done
+# ---------------------------------------------------------------------
+function Repair-CpxUpdatePolicy {
+    # Settings and services that keep Chrome, Edge, Firefox, Office, Adobe and the Store from updating
+    foreach ($uk in @('HKLM:\SOFTWARE\Policies\Google\Update', 'HKLM:\SOFTWARE\WOW6432Node\Policies\Google\Update', 'HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate', 'HKLM:\SOFTWARE\WOW6432Node\Policies\Microsoft\EdgeUpdate', 'HKLM:\SOFTWARE\Policies\BraveSoftware\Update')) {
+        $names = @()
+        $k = Open-CpxRegKey $uk $false
+        if ($k) { try { $names = @($k.GetValueNames()) } finally { $k.Close() } }
+        foreach ($vn in $names) {
+            $v = "$(Get-CpxRegValue $uk $vn)"
+            # Update* : 0 = never, 2 = only by hand; a check period of 0 = never
+            if (($vn -match '^Update(Default|\{)' -and $v -in @('0', '2')) -or ($vn -eq 'AutoUpdateCheckPeriodMinutes' -and ($v -eq '0' -or [int64]("0$v" -replace '\D', '') -gt 1440)) -or ($vn -eq 'DisableAutoUpdateChecksCheckboxValue' -and $v -eq '1') -or $vn -match '^(TargetVersionPrefix|UpdatesSuppressed)') {
+                Remove-CpxRegValue $uk $vn 'Updates'
+            }
+        }
+    }
+    $ff = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox'
+    if ("$(Get-CpxRegValue $ff 'DisableAppUpdate')" -eq '1') { Set-CpxReg $ff 'DisableAppUpdate' 0 -Area 'Updates' }
+    if ("$(Get-CpxRegValue $ff 'ManualAppUpdateOnly')" -eq '1') { Set-CpxReg $ff 'ManualAppUpdateOnly' 0 -Area 'Updates' }
+    foreach ($ov in @('16.0', '15.0')) {
+        $ok = "HKLM:\SOFTWARE\Policies\Microsoft\office\$ov\common\officeupdate"
+        if ("$(Get-CpxRegValue $ok 'enableautomaticupdates')" -eq '0') { Set-CpxReg $ok 'enableautomaticupdates' 1 -Area 'Updates' }
+    }
+    $cc = 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration'
+    if ("$(Get-CpxRegValue $cc 'UpdatesEnabled')" -ieq 'False') { Set-CpxReg $cc 'UpdatesEnabled' 'True' 'String' -Area 'Updates' }
+    foreach ($sn in @('gupdate', 'gupdatem', 'edgeupdate', 'edgeupdatem', 'MozillaMaintenance', 'AdobeARMservice', 'brave', 'bravem', 'InstallService', 'DoSvc', 'ClickToRunSvc')) {
+        $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$sn"
+        if ("$(Get-CpxRegValue $key 'Start')" -ne '4') { continue }
+        $mode = if ($sn -in @('gupdate', 'edgeupdate', 'AdobeARMservice', 'DoSvc', 'ClickToRunSvc')) { 'Automatic' } else { 'Manual' }
+        try { Set-Service -Name $sn -StartupType $mode -ErrorAction Stop; Add-CpxChange 'Updates' "Update service $sn works again" 'Disabled' $mode } catch {}
+    }
+}
+
+function Start-CpxUpdateAll {
+    if (-not $script:CpxRan -or (Get-CpxVar 'SkipAppUpdates' $false) -or (Get-CpxVar 'DoAppUpdates' $true) -eq $false) { return }
+    try { Repair-CpxUpdatePolicy } catch { Warn "EXT update policies: $($_.Exception.Message)" }
+    $file = 'C:\CP-Notes\app-updates-all.ps1'
+    $body = @'
+# Updates every program on this computer that does not come through Windows Update. Started by the hardening script.
+# Run it again any time: powershell -ExecutionPolicy Bypass -File C:\CP-Notes\app-updates-all.ps1
+$ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'
+$log = 'C:\CP-Notes\app-updates-all.log'
+try { [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch {}
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch {}
+$script:Review = 0
+$script:Tmp = Join-Path $env:TEMP ('cpupd' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Path $script:Tmp -Force | Out-Null
+function L($m) { "$((Get-Date).ToString('s')) $m" | Out-File -FilePath $log -Append -Encoding ASCII }
+function Invoke-Tool([string]$What, [string]$Exe, [string]$Arguments, [int]$Minutes) {
+    # Runs a program, copies its messages to the log and returns its exit code.
+    L "--- $What"
+    $o = Join-Path $script:Tmp ([guid]::NewGuid().ToString('N') + '.txt')
+    try { $p = Start-Process -FilePath $Exe -ArgumentList $Arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $o -ErrorAction Stop; $null = $p.Handle } catch { L "Could not start: $($_.Exception.Message)"; return 9999 }
+    if (-not $p.WaitForExit($Minutes * 60000)) { L "Still busy after $Minutes minutes, going on without waiting"; return 9998 }
+    [void]$p.WaitForExit()
+    $lines = @(Get-Content -LiteralPath $o -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { ("$_" -split "`r")[-1] -replace '[^\x20-\x7e]', '' } | Where-Object { $_ -match '[A-Za-z0-9]{2}' -and $_ -notmatch '^\s*[\d.]+ [KMG]B' })
+    foreach ($ln in @($lines | Select-Object -First 150)) { L "    $($ln.TrimEnd())" }
+    return $p.ExitCode
+}
+function Get-Installed {
+    @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -and -not $_.SystemComponent -and -not $_.ParentKeyName })
+}
+L 'CP_ALL_APPS_STARTED'
+
+# 1. The quick browser updates may still be running
+$quick = 'C:\CP-Notes\app-updates.log'
+for ($i = 0; $i -lt 60; $i++) {
+    $q = @(Get-Content -LiteralPath $quick -ErrorAction SilentlyContinue | Where-Object { $_ -match '^CP_APP_UPDATES_' } | Select-Object -Last 1)
+    if ($q.Count -eq 0 -or $q[0] -notmatch 'STARTED') { break }
+    if ($i -eq 0) { L 'Waiting for the browser updates that are already running...' }
+    Start-Sleep -Seconds 20
+}
+
+# 2. winget (part of Windows 10/11 and Server 2025)
+$winget = Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+if (-not $winget) {
+    try { Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop; Start-Sleep -Seconds 5 } catch {}
+    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+}
+if (-not $winget) {
+    $winget = @(Get-Item "$env:ProgramFiles\WindowsApps\Microsoft.DesktopAppInstaller_*_*__8wekyb3d8bbwe\winget.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 -ExpandProperty FullName)[0]
+}
+$managed = $false
+if ($winget) {
+    $okCodes = @(0, -1978335189, -1978335188)
+    if ((Invoke-Tool 'winget: refreshing its list of programs' $winget 'source update --disable-interactivity' 5) -ne 0) { [void](Invoke-Tool 'winget: resetting its sources' $winget 'source reset --force --disable-interactivity' 5) }
+    [void](Invoke-Tool 'winget: programs that were held back may update again' $winget 'pin reset --force --disable-interactivity' 2)
+    $full = 'upgrade --all --include-unknown --silent --disable-interactivity --accept-package-agreements --accept-source-agreements'
+    $rc = Invoke-Tool 'winget: updating every program' $winget $full 60
+    if ($rc -eq -1978335230) { $rc = Invoke-Tool 'winget (older version): updating every program' $winget 'upgrade --all --silent --accept-package-agreements --accept-source-agreements' 60 }
+    elseif ($rc -notin $okCodes -and $rc -ne 9998) { L "winget ended with code $rc, second try"; $rc = Invoke-Tool 'winget: second round' $winget $full 40 }
+    if ($rc -in $okCodes) { $managed = $true } else { L "winget could not update every program (code $rc)"; if ($rc -lt 9998) { $managed = $true }; $script:Review++ }
+}
+
+# 3. Chocolatey
+$choco = Get-Command choco.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+if (-not $choco -and (Test-Path -LiteralPath "$env:ProgramData\chocolatey\bin\choco.exe")) { $choco = "$env:ProgramData\chocolatey\bin\choco.exe" }
+if ($choco) {
+    foreach ($pin in @(& $choco pin list -r 2>$null)) { $pn = ("$pin" -split '\|')[0]; if ($pn -match '^[\w.-]+$') { & $choco pin remove "-n=$pn" 2>$null | Out-Null; L "Chocolatey: $pn may update again" } }
+    $rc = Invoke-Tool 'Chocolatey: updating every program' $choco 'upgrade all -y --no-progress' 60
+    if ($rc -notin 0, 1641, 3010) { L "Chocolatey ended with code $rc"; $script:Review++ }
+}
+
+# 4. Apps from the Microsoft Store
+try {
+    $am = Get-CimInstance -Namespace 'root\cimv2\mdm\dmmap' -ClassName 'MDM_EnterpriseModernAppManagement_AppManagement01' -ErrorAction Stop
+    if ($am) { $am | Invoke-CimMethod -MethodName UpdateScanMethod -ErrorAction Stop | Out-Null; L 'Microsoft Store: updates of all apps started' }
+} catch { L 'Microsoft Store: not available here' }
+
+# 5. Microsoft Office
+$c2r = "$env:CommonProgramFiles\Microsoft Shared\ClickToRun\OfficeC2RClient.exe"
+if (Test-Path -LiteralPath $c2r) {
+    try { Start-Process -FilePath $c2r -ArgumentList '/update user displaylevel=false forceappshutdown=false' -WindowStyle Hidden -ErrorAction Stop; L 'Microsoft Office: update started' } catch { L "Microsoft Office: $($_.Exception.Message)"; $script:Review++ }
+}
+
+# 6. Programs with their own updater (Chrome, Edge, Brave, Adobe): start it now, but only the genuine, signed one
+foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -match '^(GoogleUpdate|GoogleUpdater|MicrosoftEdgeUpdate|BraveSoftwareUpdate|Adobe Acrobat Update|Opera scheduled Autoupdate)' })) {
+    $exe = [Environment]::ExpandEnvironmentVariables(("$(@($t.Actions)[0].Execute)" -replace '"', ''))
+    if (-not $exe -or -not ($exe.StartsWith("$env:ProgramFiles\", 'OrdinalIgnoreCase') -or $exe.StartsWith("${env:ProgramFiles(x86)}\", 'OrdinalIgnoreCase')) -or -not (Test-Path -LiteralPath $exe)) { continue }
+    if ("$((Get-AuthenticodeSignature -LiteralPath $exe).Status)" -ne 'Valid') { continue }
+    try { if ("$($t.State)" -eq 'Disabled') { $t | Enable-ScheduledTask -ErrorAction Stop | Out-Null }; $t | Start-ScheduledTask -ErrorAction Stop; L "Started the updater '$($t.TaskName)'" } catch {}
+}
+
+# 7. No winget and no Chocolatey (Server 2016-2022): fetch the current installer of the programs that are installed,
+#    from the maker's own server, and run it only when the maker's signature is valid.
+function Get-Label($a) { if ("$($a.DisplayVersion)" -and "$($a.DisplayName)".Contains("$($a.DisplayVersion)")) { "$($a.DisplayName)" } else { "$($a.DisplayName) $($a.DisplayVersion)" } }
+function Get-Page([string]$Url) { try { return "$((Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop).Content)" } catch { return '' } }
+function Get-GitHubFile([string]$Repo, [string]$Rx) {
+    try { return "$(@((Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop).assets | Where-Object { $_.name -match $Rx } | Select-Object -First 1 -ExpandProperty browser_download_url)[0])" } catch { return '' }
+}
+function Get-Newest([string]$Page, [string]$Rx) { @([regex]::Matches($Page, $Rx) | ForEach-Object { $_.Groups[1].Value } | Sort-Object { try { [version]$_ } catch { [version]'0.0' } } | Select-Object -Last 1)[0] }
+function Get-Mozilla([string]$Product, $App) {
+    $lang = if ($App.DisplayName -match '\((?:x64|x86|ARM64|AArch64)\s+([a-zA-Z-]+)\)') { $Matches[1] } else { 'en-US' }
+    if ($Product -eq 'firefox' -and $App.DisplayName -match 'ESR') { $Product = 'firefox-esr' }
+    $os = if ("$($App.InstallLocation)" -match '\(x86\)' -or -not [Environment]::Is64BitOperatingSystem) { 'win' } else { 'win64' }
+    return "https://download.mozilla.org/?product=$Product-latest-ssl&os=$os&lang=$lang"
+}
+$direct = @(
+    @{ Rx = '^Mozilla Firefox'; By = 'Mozilla Corporation'; Args = '/S'; Ext = 'exe'; Url = { param($a) Get-Mozilla 'firefox' $a } }
+    @{ Rx = '^Mozilla Thunderbird'; By = 'Mozilla Corporation'; Args = '/S'; Ext = 'exe'; Url = { param($a) Get-Mozilla 'thunderbird' $a } }
+    @{ Rx = '^Google Chrome$'; By = 'Google LLC'; Args = ''; Ext = 'msi'; Url = { param($a) if ("$($a.InstallLocation)" -match '\(x86\)' -and -not [Environment]::Is64BitOperatingSystem) { 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise.msi' } else { 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi' } } }
+    @{ Rx = '^Notepad\+\+'; By = 'Notepad\+\+|Don Ho'; Args = '/S'; Ext = 'exe'; Url = { param($a) if ($a.DisplayName -match '64') { Get-GitHubFile 'notepad-plus-plus/notepad-plus-plus' 'Installer\.x64\.exe$' } else { Get-GitHubFile 'notepad-plus-plus/notepad-plus-plus' 'Installer\.exe$' } } }
+    @{ Rx = '^Git( version.*)?$'; By = 'Johannes Schindelin'; Args = '/VERYSILENT /NORESTART /NOCANCEL /SP-'; Ext = 'exe'; Url = { param($a) Get-GitHubFile 'git-for-windows/git' '^Git-[\d.]+-64-bit\.exe$' } }
+    @{ Rx = '^VLC media player'; By = 'VideoLAN'; Args = '/S'; Ext = 'exe'; Url = { param($a) $v = Get-Newest (Get-Page 'https://download.videolan.org/pub/videolan/vlc/last/win64/') 'vlc-([\d.]+)-win64\.exe"'; if ($v) { "https://download.videolan.org/pub/videolan/vlc/last/win64/vlc-$v-win64.exe" } } }
+    @{ Rx = '^PuTTY'; By = 'Simon Tatham'; Args = ''; Ext = 'msi'; Url = { param($a) $v = Get-Newest (Get-Page 'https://the.earth.li/~sgtatham/putty/latest/w64/') 'putty-64bit-([\d.]+)-installer\.msi'; if ($v) { "https://the.earth.li/~sgtatham/putty/latest/w64/putty-64bit-$v-installer.msi" } } }
+    @{ Rx = '^LibreOffice \d'; By = 'The Document Foundation'; Args = ''; Ext = 'msi'; Url = { param($a) $v = Get-Newest (Get-Page 'https://download.documentfoundation.org/libreoffice/stable/') 'href="([\d.]+)/"'; if ($v) { "https://download.documentfoundation.org/libreoffice/stable/$v/win/x86_64/LibreOffice_${v}_Win_x86-64.msi" } } }
+    @{ Rx = '^Microsoft Visual Studio Code$'; By = 'Microsoft Corporation'; Args = '/VERYSILENT /NORESTART /MERGETASKS=!runcode'; Ext = 'exe'; Url = { param($a) 'https://update.code.visualstudio.com/latest/win32-x64/stable' } }
+)
+$byHand = @()
+if (-not $managed) {
+    if ($choco) { L 'Programs that Chocolatey did not install are updated from their makers' } else { L 'winget and Chocolatey are not here: programs are updated from their makers' }
+    $seen = @{}
+    foreach ($a in (Get-Installed)) {
+        $d = @($direct | Where-Object { $a.DisplayName -match $_.Rx } | Select-Object -First 1)[0]
+        if (-not $d) { if ("$($a.Publisher)" -notmatch '^Microsoft|VMware|Oracle|Red Hat' -and $a.DisplayName -notmatch 'CyberPatriot|CCS|Maintenance Service') { $byHand += (Get-Label $a) }; continue }
+        if ($seen[$d.Rx]) { continue }
+        $seen[$d.Rx] = $true
+        $url = "$(& $d.Url $a)"
+        if ($url -notmatch '^https://') { L "$($a.DisplayName): the current version was not found"; $byHand += (Get-Label $a); continue }
+        $free = 99; try { $free = (New-Object System.IO.DriveInfo 'C').AvailableFreeSpace / 1GB } catch {}
+        if ($free -lt 4) { L 'Less than 4 GB free on drive C, stopping here'; $script:Review++; break }
+        $f = Join-Path $script:Tmp ([guid]::NewGuid().ToString('N') + '.' + $d.Ext)
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $f -UseBasicParsing -TimeoutSec 600 -ErrorAction Stop
+            $sig = Get-AuthenticodeSignature -LiteralPath $f
+            if ("$($sig.Status)" -ne 'Valid' -or "$($sig.SignerCertificate.Subject)" -notmatch "(?i)(^|[,\s])(CN|O)=`"?($($d.By))`"?\s*(,|$)") { L "$($a.DisplayName): the download is not signed by its maker, not installed"; $byHand += (Get-Label $a); continue }
+            if ($d.Ext -eq 'exe') {
+                $nv = $null; $ov = $null
+                try { $nv = [version]((Get-Item -LiteralPath $f).VersionInfo.ProductVersion -replace '[^\d.].*$', ''); $ov = [version]("$($a.DisplayVersion)" -replace '[^\d.].*$', '') } catch {}
+                if ($nv -and $ov -and $nv -le $ov) { L "$($a.DisplayName) is up to date"; continue }
+                $rc = Invoke-Tool "$($a.DisplayName): installing the current version" $f $d.Args 20
+            } else { $rc = Invoke-Tool "$($a.DisplayName): installing the current version" "$env:SystemRoot\System32\msiexec.exe" "/i `"$f`" /qn /norestart" 30 }
+            if ($rc -in 0, 1641, 3010, 1638) { $now = @(Get-Installed | Where-Object { $_.DisplayName -match $d.Rx } | Select-Object -First 1)[0]; L "$($a.DisplayName): $($a.DisplayVersion) -> $($now.DisplayVersion)" } else { L "$($a.DisplayName): the installer ended with code $rc"; $byHand += (Get-Label $a) }
+        } catch { L "$($a.DisplayName): $($_.Exception.Message)"; $byHand += (Get-Label $a) }
+        finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
+}
+if ($byHand.Count -gt 0) {
+    $script:Review++
+    L 'Check these programs by hand (Help > Check for updates, or the maker''s website):'
+    foreach ($h in ($byHand | Sort-Object -Unique)) { L "    $h" }
+}
+Remove-Item -LiteralPath $script:Tmp -Recurse -Force -ErrorAction SilentlyContinue
+if ($script:Review -eq 0) { L 'CP_ALL_APPS_DONE' } else { L 'CP_ALL_APPS_REVIEW' }
+'@
+    try {
+        Set-Content -LiteralPath $file -Value $body -Encoding ASCII -Force -ErrorAction Stop
+        $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+        $p = Start-Process -FilePath $ps -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $file) -WindowStyle Hidden -PassThru -ErrorAction Stop
+        $script:CpxUpdateAllStarted = $true
+        Add-CpxChange 'Updates' 'Updates of every installed program started' '' 'log: C:\CP-Notes\app-updates-all.log'
+        if (((Get-CpxVar 'WaitForUpdates' $false) -or (Get-CpxVar 'StepByStep' $false)) -and $p) {
+            Write-Host '    Updating every installed program now. This can take 5 to 40 minutes...'
+            [void]$p.WaitForExit(3600000)
+        }
+    } catch { Warn "Could not start the update of all programs: $($_.Exception.Message)" }
 }
 
 # ---------------------------------------------------------------------
@@ -7934,7 +8233,7 @@ $script:CpxWebShellLeft = @()
 
 
 # =====================================================================
-# SECTION 11Y-11T: MORE EXTENSION PACKS (same text in Desktop and Server-Combined)
+# SECTION 11Y-11S: MORE EXTENSION PACKS (same text in Desktop and Server-Combined)
 # =====================================================================
 # Shared helpers for the packs below. They build on the Section 11X functions.
 $script:CpxInfoNotes = Join-Path $script:CpxNotes 'CP-Info-Notes.txt'
@@ -8090,6 +8389,7 @@ function Invoke-CpxPackHealth {
     Check-Health 'EXT no port forwarding (netsh portproxy)' ($pp -notmatch '\d+\.\d+\.\d+\.\d+')
     if (Get-Command Invoke-Cpx6Health -ErrorAction SilentlyContinue) { Invoke-Cpx6Health }
     if (Get-Command Invoke-Cpx7Health -ErrorAction SilentlyContinue) { Invoke-Cpx7Health }
+    if (Get-Command Invoke-Cpx8Health -ErrorAction SilentlyContinue) { Invoke-Cpx8Health }
 }
 
 # ---------------------------------------------------------------------
@@ -9578,7 +9878,7 @@ $script:Cpx3Surface = 'C:\CP-Notes\cpx3-surface.txt'
     } catch { Warn "CPX3 step AA (firewall/SCHANNEL/AMSI/features/logs/browsers) error: $($_.Exception.Message)" }
     try {
         # Optional risky features (workstation & server safe check).
-        $badFeats = @('SMB1Protocol', 'SMB1Protocol-Client', 'SMB1Protocol-Server', 'TelnetClient', 'TFTP', 'SimpleTCP', 'MicrosoftWindowsPowerShellV2', 'MicrosoftWindowsPowerShellV2Root', 'Printing-LPRPortMonitor', 'Printing-LPDPrintService', 'DirectPlay', 'WorkFolders-Client')
+        $badFeats = @('SMB1Protocol', 'SMB1Protocol-Client', 'SMB1Protocol-Server', 'TelnetClient', 'TFTP', 'SimpleTCP', 'MicrosoftWindowsPowerShellV2', 'MicrosoftWindowsPowerShellV2Root', 'Printing-LPRPortMonitor', 'Printing-LPDPrintService', 'DirectPlay', 'LegacyComponents', 'WorkFolders-Client', 'Internet-Explorer-Optional-amd64', 'Printing-Foundation-InternetPrinting-Client')
         if (Get-Command Disable-WindowsOptionalFeature -ErrorAction SilentlyContinue) {
             foreach ($fObj in @(Get-WindowsOptionalFeature -Online -ErrorAction SilentlyContinue | Where-Object { "$($_.State)" -eq 'Enabled' -and $_.FeatureName -in $badFeats })) {
                 $bf = "$($fObj.FeatureName)"
@@ -11399,7 +11699,361 @@ function Invoke-Cpx7Health {
 
     Info 'EXT: pack 7 finished'
 }
-if ($script:Cpx2Ran -or $script:Cpx6Ran -or $script:Cpx7Ran) { Update-CpxChecklist }
+
+# ---------------------------------------------------------------------
+# 11S. Pack 8
+# ---------------------------------------------------------------------
+Section "11S. Extension Pack 8 (programs that would not uninstall, game folders, renamed media, optional components, more policies)"
+
+$script:Cpx8Ran = $false
+$script:Cpx8GamePub = '(?i)^(Valve|Epic Games|Riot Games|Ubisoft|Electronic Arts|Blizzard|Activision|Rockstar Games|Take-Two|Mojang|Roblox|Wargaming|Gaijin|CD PROJEKT|Bethesda|Innersloth|Re-Logic|PopCap|Zynga|Overwolf|Square Enix|SEGA|Bandai|Paradox Interactive|Hi-Rez|miHoYo|COGNOSPHERE|Garena|Facepunch|Bohemia Interactive|Larian|Big Fish Games|WildTangent)'
+$script:Cpx8GameDirs = @('Steam', 'Epic Games', 'Riot Games', 'Battle.net', 'Minecraft Launcher', 'Minecraft', 'Roblox', 'GOG Galaxy', 'Ubisoft', 'EA Games', 'Origin Games', 'Rockstar Games', 'World of Warcraft', 'Overwatch', 'World_of_Tanks', 'Lunar Client', 'TLauncher')
+
+function Test-Cpx8Bad([string]$Name, [string]$Publisher) {
+    # A program from the prohibited list, or a game by its maker's name
+    if (-not $Name -or (Test-CpxKeepSoftware $Name) -or $Name -match '(?i)CyberPatriot|\bCCS\b|CCSClient|VMware|VirtualBox|Hyper-V|Visual C\+\+|\.NET|Microsoft Edge|Notepad\+\+|WinSCP|7-Zip') { return $false }
+    foreach ($n in @(Get-CpxVar 'CpProhibited' @())) { if ($n -and $Name -match ('(?i)(?<![a-z0-9])' + [regex]::Escape("$n".Trim()) + '(?![a-z0-9])')) { return $true } }
+    return ("$Publisher" -match $script:Cpx8GamePub -and $Name -notmatch '(?i)redistributable|runtime')
+}
+
+function Get-Cpx8Dirs([string]$Key) {
+    # Where a program may be: its own answer first, then the folders of its uninstaller and its icon
+    $l = "$(Get-CpxRegValue $Key 'InstallLocation')".Trim().Trim('"').TrimEnd('\')
+    if ($l) { $l }
+    foreach ($v in @('UninstallString', 'DisplayIcon')) {
+        $x = "$(Get-CpxRegValue $Key $v)".Trim()
+        if ($x -match '(?i)msiexec' -or $x -notmatch '(?i)^"?([a-z]:\\[^"]+?)\\[^\\"]+\.(exe|dll|ico)') { continue }
+        $d = $Matches[1]
+        if ($d -match '(?i)\\(uninstall|uninst|bin|_uninst\w*)$') { $d = Split-Path -Parent $d }
+        $d
+    }
+}
+
+function Get-Cpx8Programs {
+    # Every program that is installed for the whole computer, with its folder
+    foreach ($rk in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')) {
+        foreach ($sk in @(Get-Cpx7SubKeys $rk)) {
+            $dn = "$(Get-CpxRegValue "$rk\$sk" 'DisplayName')".Trim()
+            if (-not $dn) { continue }
+            $un = "$(Get-CpxRegValue "$rk\$sk" 'UninstallString')".Trim()
+            $dirs = @(Get-Cpx8Dirs "$rk\$sk")
+            $dir = "$(@($dirs | Where-Object { Test-Cpx8DirOk $_ }) | Select-Object -First 1)"
+            if (-not $dir) { $dir = "$($dirs | Select-Object -First 1)" }
+            [pscustomobject]@{ Key = "$rk\$sk"; Id = $sk; Name = $dn; Publisher = "$(Get-CpxRegValue "$rk\$sk" 'Publisher')"; Uninstall = $un; Dir = $dir }
+        }
+    }
+}
+
+function Test-Cpx8DirOk([string]$Dir) {
+    # Only a program's own folder may be moved, never a folder that Windows or other programs share.
+    if ($Dir -notmatch '^[A-Za-z]:\\' -or -not (Test-Path -LiteralPath $Dir -PathType Container)) { return $false }
+    $d = $Dir.TrimEnd('\')
+    $roots = @("$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:ProgramData", "$env:SystemDrive") | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') }
+    if ($d.StartsWith("$env:SystemRoot".TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    if ($d -in $roots -or $d -match '(?i)\\(Common Files|Microsoft|Microsoft Shared|Windows\w*|Users|Program Files|Program Files \(x86\)|ProgramData|Package Cache|WindowsApps|Installer|inetpub|CP-Notes)$' -or $d -match '(?i)CyberPatriot|\\CCS(\\|$)') { return $false }
+    return (@($roots | Where-Object { $d.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0)
+}
+
+function Remove-Cpx8Folder([string]$Dir, [string]$Why) {
+    # Stops what runs from a folder, removes its services, then moves the folder away.
+    foreach ($pr in @(Get-Process -ErrorAction SilentlyContinue | Where-Object { "$($_.Path)" -like "$Dir\*" })) { try { Stop-Process -Id $pr.Id -Force -ErrorAction Stop } catch {} }
+    foreach ($sv in @(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object { "$($_.PathName)".TrimStart('"') -like "$Dir\*" })) {
+        if ((Test-CpxKeep $sv.Name) -or $sv.Name -match '(?i)CCS|CyberPatriot') { return $false }
+        Disable-CpxService $sv.Name "belongs to $Why"
+        & sc.exe delete "$($sv.Name)" 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { Add-CpxChange 'Software8' "Service $($sv.Name) deleted" "$($sv.PathName)" 'removed' }
+    }
+    Start-Sleep -Milliseconds 500
+    return [bool](Move-CpxQuarantine $Dir $Why)
+}
+
+function Get-Cpx8MediaKind([string]$Path) {
+    # What a file really is stands in its first bytes, not in its name.
+    $b = New-Object byte[] 16
+    try { $s = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete'); try { $n = $s.Read($b, 0, 16) } finally { $s.Close() } } catch { return '' }
+    if ($n -lt 12) { return '' }
+    $a = [Text.Encoding]::ASCII.GetString($b)
+    if ($a.StartsWith('ID3')) { return 'MP3 music' }
+    if ($a.StartsWith('fLaC')) { return 'FLAC music' }
+    if ($a.StartsWith('OggS')) { return 'Ogg music or video' }
+    if ($a.StartsWith('RIFF') -and $a.Substring(8, 4) -in @('WAVE', 'AVI ')) { return 'WAV or AVI' }
+    if ($a.Substring(4, 4) -eq 'ftyp' -and $a.Substring(8, 4) -notmatch '^(heic|heix|mif1|msf1|avif|avis|crx )$') { return 'MP4 video or music' }
+    if ($a.StartsWith('FLV') -and $b[3] -eq 1) { return 'Flash video' }
+    $h = [BitConverter]::ToString($b, 0, 8)
+    if ($h.StartsWith('1A-45-DF-A3')) { return 'MKV or WebM video' }
+    if ($h -eq '30-26-B2-75-8E-66-CF-11') { return 'Windows Media' }
+    if ($h.StartsWith('00-00-01-BA')) { return 'MPEG video' }
+    return ''
+}
+
+function Invoke-Cpx8Health {
+    if (-not $script:Cpx8Ran) { return }
+    $left = @(Get-Cpx8Programs | Where-Object { Test-Cpx8Bad $_.Name $_.Publisher } | ForEach-Object { $_.Name })
+    Check-Health "EXT no prohibited program is still installed$(if ($left.Count) { ' (' + (($left | Select-Object -First 5) -join ', ') + ')' })" ($left.Count -eq 0)
+}
+
+& {
+    $cpx8Run = (-not [bool](Get-CpxVar 'AuditOnly' $false)) -and (-not [bool](Get-CpxVar 'SelfTest' $false))
+    if ($cpx8Run -and -not $script:CpxRan -and -not $script:Cpx7Ran) {
+        $cpx8Run = Confirm-Prompt 'Run Extension Pack 8 (programs that would not uninstall, game folders, renamed media, optional components, more policies)?' $true
+    }
+    if (-not $cpx8Run) { return }
+    $script:Cpx8Ran = $true
+    $c8Agg = [bool]$script:CpxAggressive
+    $c8Pol = 'HKLM:\SOFTWARE\Policies\Microsoft'
+    $c8Win = "$c8Pol\Windows"
+    $c8SSH = [bool](Get-CpxVar 'OpenSSHRequired' $false) -or (Test-CpxKeep 'sshd')
+    $c8Rdp = [bool](Get-CpxVar 'RDPRequired' $false) -or (Test-CpxKeep 'TermService')
+    $c8Media = @('.mp3', '.mp4', '.m4a', '.m4v', '.flac', '.wav', '.wma', '.aac', '.ogg', '.oga', '.ogv', '.opus', '.avi', '.mkv', '.mov', '.wmv', '.asf', '.flv', '.mpg', '.mpeg', '.webm', '.3gp', '.3g2', '.mid', '.midi', '.aiff', '.ts', '.cda')
+
+    # BA. Prohibited programs that are still there: their own uninstaller failed, hung or asked a question
+    try {
+        $all = @(Get-Cpx8Programs)
+        $bad = @($all | Where-Object { Test-Cpx8Bad $_.Name $_.Publisher })
+        $tries = 0
+        foreach ($pg in $bad) {
+            if (-not $c8Agg) { Add-CpxTodo "Still installed: '$($pg.Name)'. Uninstall it in Settings > Apps if the README does not need it"; continue }
+            # One more try with the options that the common installer kinds understand
+            $proc = $null
+            $tries++
+            if ($tries -le 6) {
+                try {
+                    if ($pg.Id -match '^\{[A-Fa-f0-9-]{36}\}$') { $proc = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList "/x $($pg.Id) /qn /norestart REBOOT=ReallySuppress" -WindowStyle Hidden -PassThru -ErrorAction Stop }
+                    elseif ($pg.Uninstall -match '(?i)^"?([A-Za-z]:\\[^"]+\\unins\d{3}\.exe)' -and (Test-Path -LiteralPath $Matches[1])) { $proc = Start-Process -FilePath $Matches[1] -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -WindowStyle Hidden -PassThru -ErrorAction Stop }
+                } catch {}
+                if ($proc -and -not $proc.WaitForExit(120000)) { try { & taskkill.exe /PID $proc.Id /T /F 2>&1 | Out-Null } catch {} }
+            }
+            if (-not (Test-Cpx7Key $pg.Key) -or -not (Get-CpxRegValue $pg.Key 'DisplayName')) { Add-CpxChange 'Software8' "Uninstalled at the second try: $($pg.Name)" 'installed' 'removed'; continue }
+            # Another program in the same folder: leave the folder alone
+            $shared = @($all | Where-Object { $_.Key -ne $pg.Key -and $_.Name -ne $pg.Name -and $_.Dir -and $pg.Dir -and ("$($_.Dir)\").StartsWith("$($pg.Dir)\", [StringComparison]::OrdinalIgnoreCase) -and -not (Test-Cpx8Bad $_.Name $_.Publisher) }).Count -gt 0
+            $moved = $false
+            if (-not $shared -and (Test-Cpx8DirOk $pg.Dir)) { $moved = Remove-Cpx8Folder $pg.Dir "'$($pg.Name)', it would not uninstall" }
+            elseif ($pg.Dir -and -not (Test-Path -LiteralPath $pg.Dir)) { $moved = $true }
+            if ($moved) { [void](Remove-CpxRegKey $pg.Key 'Software8' "uninstall entry of $($pg.Name)") }
+            else { Add-CpxTodo "Still installed: '$($pg.Name)'. Its uninstaller did not work. Uninstall it in Settings > Apps$(if ($shared -and (Test-Cpx8DirOk $pg.Dir)) { '. Its folder also holds an allowed program, so it was left alone' } elseif (Test-Cpx8DirOk $pg.Dir) { " or delete $($pg.Dir)" })" }
+        }
+    } catch { Warn "EXT step BA (programs that stayed) error: $($_.Exception.Message)" }
+
+    # BA2. The same for programs that a user installed without an administrator
+    try {
+        Invoke-UserHives -Action {
+            param($root, $sid)
+            $uk8 = "$root\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+            foreach ($ap in @(Get-Cpx7SubKeys $uk8)) {
+                $dn = "$(Get-CpxRegValue "$uk8\$ap" 'DisplayName')".Trim()
+                if (-not (Test-Cpx8Bad $dn "$(Get-CpxRegValue "$uk8\$ap" 'Publisher')")) { continue }
+                $note = "'$dn' is installed only for the user $sid. Log on as that user and uninstall it if it is not allowed."
+                $ds = @(Get-Cpx8Dirs "$uk8\$ap")
+                $ud8 = "$(@($ds | Where-Object { $_ -match '(?i)^[a-z]:\\Users\\[^\\]+\\AppData\\(Local|Roaming)\\[^\\]+' -and $_ -notmatch '(?i)\\AppData\\(Local|Roaming)\\(Programs|Microsoft|Packages|Temp)$' -and (Test-Path -LiteralPath $_ -PathType Container) }) | Select-Object -First 1)"
+                $gone = $ds.Count -gt 0 -and @($ds | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0
+                if ($c8Agg -and ($gone -or ($ud8 -and (Remove-Cpx8Folder $ud8 "'$dn', installed for one user")))) { [void](Remove-CpxRegKey "$uk8\$ap" 'Software8' "uninstall entry of $dn"); [void]$script:CpxTodo.Remove($note); continue }
+                Add-CpxTodo $note
+            }
+        }
+    } catch { Warn "EXT step BA2 (programs of one user) error: $($_.Exception.Message)" }
+
+    # BA3. Tools and games from the package managers Chocolatey and Scoop: Windows does not list them as programs
+    try {
+        $pkRx = '(?i)^(nmap|zenmap|wireshark|hashcat|john(theripper)?|(thc-)?hydra|sqlmap|nikto|netcat|nc|ncat|socat|metasploit[\w-]*|burp[\w-]*|(owasp-)?zap(roxy)?|ettercap|aircrack[\w-]*|cain|ophcrack|fiddler[\w-]*|cheat-?engine|processhacker|ngrok|frp|chisel|nicehash[\w-]*|qbittorrent[\w-]*|utorrent|bittorrent|deluge|transmission(-qt)?|tixati|vuze|emule|steam([\w-]*)|epicgameslauncher|goggalaxy|leagueoflegends|minecraft[\w-]*|roblox|osulazer|tor(-browser)?|teamviewer[\w-]*|anydesk|rustdesk|tightvnc|ultravnc|vnc-(viewer|connect))(\.(install|portable|commandline))?$'
+        $pkRoots = @("$env:ProgramData\chocolatey\lib", "$env:ProgramData\scoop\apps")
+        foreach ($ud in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue)) { $pkRoots += (Join-Path $ud.FullName 'scoop\apps') }
+        foreach ($pr8 in $pkRoots) {
+            if (-not (Test-Path -LiteralPath $pr8 -PathType Container)) { continue }
+            $shims = Join-Path (Split-Path -Parent $pr8) $(if ($pr8 -like '*chocolatey*') { 'bin' } else { 'shims' })
+            foreach ($pk in @(Get-ChildItem -LiteralPath $pr8 -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $pkRx })) {
+                if (Test-CpxKeepSoftware ($pk.Name -replace '\.(install|portable|commandline)$', '')) { continue }
+                if (-not $c8Agg) { Add-CpxTodo "Tool or game from a package manager: $($pk.FullName)"; continue }
+                $exes = @(Get-ChildItem -LiteralPath $pk.FullName -Recurse -File -Filter '*.exe' -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Select-Object -Unique -First 60)
+                if (-not (Remove-Cpx8Folder $pk.FullName 'tool or game from a package manager')) { continue }
+                foreach ($ex in $exes) { $sh = Join-Path $shims $ex; if (Test-Path -LiteralPath $sh -PathType Leaf) { [void](Move-CpxQuarantine $sh 'start command of a removed tool') } }
+            }
+        }
+    } catch { Warn "EXT step BA3 (package managers) error: $($_.Exception.Message)" }
+
+    # BB. Folders of game shops and games, also of other users
+    try {
+        $dirs = @()
+        foreach ($rt in @("$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:SystemDrive\", "$env:SystemDrive\Games", "$env:ProgramData") | Where-Object { $_ }) { foreach ($gn in $script:Cpx8GameDirs) { $dirs += (Join-Path $rt $gn) } }
+        $dirs += "$env:SystemDrive\XboxGames"
+        foreach ($ud in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })) {
+            foreach ($rel in @('AppData\Roaming\.minecraft', 'AppData\Roaming\.tlauncher', 'AppData\Roaming\.technic', 'AppData\Roaming\PrismLauncher', 'AppData\Local\Roblox', 'AppData\Local\Programs\lunarclient', 'AppData\Local\Riot Games', 'AppData\Local\Steam', 'AppData\Local\EpicGamesLauncher', 'AppData\Local\osu!', 'AppData\Local\Overwolf', 'AppData\Roaming\uTorrent', 'AppData\Roaming\BitTorrent', 'AppData\Roaming\qBittorrent', 'AppData\Local\Programs\cheat-engine')) { $dirs += (Join-Path $ud.FullName $rel) }
+        }
+        foreach ($gd in @($dirs | Select-Object -Unique)) {
+            if (-not (Test-Path -LiteralPath $gd -PathType Container)) { continue }
+            $leaf = Split-Path -Leaf $gd
+            if ((Test-CpxKeepSoftware $leaf) -or (Test-CpxKeepSoftware ($leaf -replace '^\.', ''))) { continue }
+            if ($c8Agg) { [void](Remove-Cpx8Folder $gd 'game or file-sharing folder') } else { Add-CpxTodo "Game or file-sharing folder: $gd" }
+        }
+    } catch { Warn "EXT step BB (game folders) error: $($_.Exception.Message)" }
+
+    # BC. Music and video files with a harmless name (song.txt)
+    try {
+        $seen = 0; $foundM = @()
+        $sw8 = [Diagnostics.Stopwatch]::StartNew()
+        foreach ($ud in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })) {
+            foreach ($mf in @(Get-CpxDeepFiles $ud.FullName | Where-Object { $_.Length -gt 30KB -and $_.FullName -notmatch '(?i)\\AppData\\|\\OneDrive\\|Forensic|README|CyberPatriot|CP-Notes|\\Scoring' -and $_.Extension.ToLowerInvariant() -notin $c8Media -and $_.Extension -notmatch '(?i)^\.(exe|dll|msi|zip|7z|rar|docx|xlsx|pptx|pdf|lnk|dat|cpq)$' })) {
+                if ($sw8.Elapsed.TotalSeconds -gt 60) { break }
+                $seen++
+                $kind = Get-Cpx8MediaKind $mf.FullName
+                if ($kind) { $foundM += [pscustomobject]@{ Path = $mf.FullName; Kind = $kind } }
+            }
+        }
+        foreach ($fm in $foundM) {
+            $kept = @(@(Get-CpxVar 'KeepFiles' @()) | Where-Object { $_ -and $fm.Path -like $_ }).Count -gt 0
+            if ($kept) { continue }
+            if ($c8Agg) { [void](Move-CpxQuarantine $fm.Path "renamed media file: $($fm.Kind)") } else { Add-CpxTodo "Renamed media file ($($fm.Kind)): $($fm.Path)" }
+        }
+        if ($sw8.Elapsed.TotalSeconds -gt 60) { Add-CpxNote "The search for renamed media files stopped after $seen files" }
+    } catch { Warn "EXT step BC (renamed media) error: $($_.Exception.Message)" }
+
+    # BD. Optional components that listen or spy: SNMP, RIP, OpenSSH server, step recorder, old Internet Explorer
+    try {
+        if (Get-Command Get-WindowsCapability -ErrorAction SilentlyContinue) {
+            $capRx = '^(SNMP\.Client|WMI-SNMP-Provider\.Client|RIP\.Listener|Tools\.DeveloperMode\.Core|Browser\.InternetExplorer|App\.StepsRecorder|XPS\.Viewer'
+            if (-not $c8SSH) { $capRx += '|OpenSSH\.Server' }
+            if (-not $c8Rdp -and -not (Test-CpxKeepSoftware 'Quick Assist')) { $capRx += '|App\.Support\.QuickAssist' }
+            if ((Test-CpxKeep 'SNMP')) { $capRx = $capRx -replace 'SNMP\\\.Client\|WMI-SNMP-Provider\\\.Client\|', '' }
+            $capRx += ')~'
+            $job = Start-Job -ScriptBlock {
+                param($Rx, $Remove)
+                foreach ($cp in @(Get-WindowsCapability -Online -LimitAccess -ErrorAction Stop | Where-Object { "$($_.State)" -eq 'Installed' -and $_.Name -match $Rx })) {
+                    if (-not $Remove) { "FOUND $($cp.Name)"; continue }
+                    try { $null = Remove-WindowsCapability -Online -Name $cp.Name -ErrorAction Stop; "REMOVED $($cp.Name)" } catch { "FAILED $($cp.Name): $($_.Exception.Message)" }
+                }
+            } -ArgumentList $capRx, $c8Agg
+            [void](Wait-Job -Job $job -Timeout 240)
+            foreach ($ln in @(Receive-Job -Job $job -ErrorAction SilentlyContinue)) {
+                if ("$ln" -match '^REMOVED (.+)$') { Add-CpxChange 'Components8' "Optional component $($Matches[1])" 'installed' 'removed' }
+                elseif ("$ln" -match '^(FOUND|FAILED) (.+)$') { Add-CpxTodo "Optional component is installed: $($Matches[2]). Remove it in Settings > System > Optional features" }
+            }
+            # A job that is still busy keeps going; stopping it half-way could damage the component store.
+            if ("$($job.State)" -ne 'Running') { Remove-Job -Job $job -Force -ErrorAction SilentlyContinue }
+        }
+    } catch { Warn "EXT step BD (optional components) error: $($_.Exception.Message)" }
+
+    # BE. Policies that benchmarks ask for and that were still missing
+    try {
+        foreach ($row in @(
+            @("$c8Win\CurrentVersion\PushNotifications", 'NoCloudApplicationNotification', 1),
+            @("$c8Win\HandwritingErrorReports", 'PreventHandwritingErrorReports', 1),
+            @("$c8Win\Registration Wizard Control", 'NoRegistration', 1),
+            @("$c8Pol\PCHealth\ErrorReporting", 'DoReport', 0),
+            @("$c8Pol\MicrosoftAccount", 'DisableUserAuth', 1),
+            @("$c8Pol\PushToInstall", 'DisablePushToInstall', 1),
+            @("$c8Pol\Windows NT\Terminal Services", 'EnableUiaRedirection', 0),
+            @("$c8Pol\Windows NT\Terminal Services", 'fDisableLocationRedir', 1),
+            @("$c8Pol\Windows NT\Terminal Services", 'fDisableWebAuthn', 1),
+            @("$c8Win\Windows Search", 'EnableDynamicContentInWSB', 0),
+            @("$c8Pol\WindowsStore", 'DisableOSUpgrade', 1),
+            @("$c8Pol\WindowsInkWorkspace", 'AllowSuggestedAppsInWindowsInkWorkspace', 0),
+            @("$c8Win\Sandbox", 'AllowClipboardRedirection', 0),
+            @("$c8Win\Sandbox", 'AllowNetworking', 0),
+            @("$c8Win\WindowsAI", 'DisableAIDataAnalysis', 1),
+            @("$c8Win\HomeGroup", 'DisableHomeGroup', 1),
+            @("$c8Win\WTDS\Components", 'ServiceEnabled', 1),
+            @("$c8Win\WTDS\Components", 'NotifyMalicious', 1),
+            @("$c8Win\WTDS\Components", 'NotifyPasswordReuse', 1),
+            @("$c8Win\WTDS\Components", 'NotifyUnsafeApp', 1),
+            @("$c8Win\WTDS\Components", 'CaptureThreatWindow', 1),
+            @("$c8Pol\Windows Defender", 'HideExclusionsFromLocalUsers', 1),
+            @("$c8Pol\Windows Defender\Scan", 'DisablePackedExeScanning', 0),
+            @("$c8Pol\Windows Defender\Scan", 'QuickScanIncludeExclusions', 1),
+            @("$c8Pol\Windows Defender\Real-Time Protection", 'OobeEnableRtpAndSigUpdate', 1),
+            @("$c8Pol\Windows Defender\Remediation\Behavioral Network Blocks\Brute Force Protection", 'BruteForceProtectionConfiguredState', 1),
+            @("$c8Pol\Windows Defender\Remediation\Behavioral Network Blocks\Brute Force Protection", 'BruteForceProtectionAggressiveness', 1),
+            @("$c8Pol\Windows Defender\Remediation\Behavioral Network Blocks\Remote Encryption Protection", 'RemoteEncryptionProtectionConfiguredState', 1),
+            @('HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem', 'NtfsDisable8dot3NameCreation', 1)
+        )) { Set-CpxReg $row[0] $row[1] $row[2] -Area 'Policy8' }
+        # Logging on over Remote Desktop with only a stolen password hash
+        if ("$(Get-CpxRegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'DisableRestrictedAdmin')" -eq '0') { Set-CpxReg 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' 'DisableRestrictedAdmin' 1 -Area 'Policy8' }
+        if ($script:CpxIsDC) {
+            # Weak ways to match a certificate with an account: subject only, issuer only, name in the certificate
+            $cm = Get-CpxRegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL' 'CertificateMappingMethods'
+            if ($null -ne $cm -and ([int64]$cm -band 7) -ne 0) { Set-CpxReg 'HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL' 'CertificateMappingMethods' 24 -Area 'Policy8' }
+        }
+        Invoke-UserHives -IncludeDefault -Action {
+            param($root, $sid)
+            $cc = "$root\Software\Policies\Microsoft\Windows\CloudContent"
+            foreach ($ur in @(@('ConfigureWindowsSpotlight', 2), @('DisableTailoredExperiencesWithDiagnosticData', 1), @('DisableThirdPartySuggestions', 1), @('DisableWindowsSpotlightFeatures', 1), @('DisableSpotlightCollectionOnDesktop', 1))) { Set-CpxReg $cc $ur[0] $ur[1] -Area 'UserPolicy8' -NoVerify -Quiet }
+            Set-CpxReg "$root\Software\Policies\Microsoft\WindowsMediaPlayer" 'PreventCodecDownload' 1 -Area 'UserPolicy8' -NoVerify -Quiet
+            Set-CpxReg "$root\Software\Policies\Microsoft\Windows\WindowsAI" 'DisableAIDataAnalysis' 1 -Area 'UserPolicy8' -NoVerify -Quiet
+        }
+    } catch { Warn "EXT step BE (policies) error: $($_.Exception.Message)" }
+
+    # BF. A double-click on these script files opens them in Notepad instead of running them
+    try {
+        foreach ($fc in @('htafile', 'JSEFile', 'VBEFile', 'WSFFile', 'WSHFile')) {
+            $ck = "HKLM:\SOFTWARE\Classes\$fc\Shell\Open\Command"
+            $was = "$(Get-CpxRegValue $ck '')"
+            if ($was -match '(?i)(mshta|wscript|cscript|powershell|cmd)(\.exe)?') { Set-CpxReg $ck '' '"%SystemRoot%\System32\notepad.exe" "%1"' 'ExpandString' -Area 'FileTypes8' }
+        }
+    } catch { Warn "EXT step BF (script files) error: $($_.Exception.Message)" }
+
+    # BG. This computer shares its internet connection with others
+    try {
+        if (-not (Test-CpxKeep 'RemoteAccess') -and -not (Test-CpxKeep 'SharedAccess')) {
+            $ns = New-Object -ComObject HNetCfg.HNetShare -ErrorAction Stop
+            foreach ($cn in @($ns.EnumEveryConnection)) {
+                $cf = $ns.INetSharingConfigurationForINetConnection($cn)
+                if (-not $cf.SharingEnabled) { continue }
+                $nm = "$($ns.NetConnectionProps($cn).Name)"
+                if ($c8Agg) { $cf.DisableSharing(); Add-CpxChange 'Network8' "Internet sharing of the connection '$nm'" 'on' 'off' } else { Add-CpxTodo "The connection '$nm' shares the internet with other computers" }
+            }
+        }
+    } catch { try { "EXT step BG (internet sharing): $($_.Exception.Message)" | Out-File $LogFile -Append -ErrorAction SilentlyContinue } catch {} }
+
+    # BH. Tomcat: accounts with a standard password, folder listings, the port that shuts it down
+    try {
+        $tcStd = '^(tomcat|admin|manager|role1|both|s3cret|secret|password|changeit|changethis|root|test|123456|12345678|must-be-changed)$'
+        foreach ($tc in @(Get-Item -Path "$env:SystemDrive\Tomcat*", "$env:SystemDrive\xampp\tomcat", "$env:ProgramFiles\Apache Software Foundation\Tomcat*", "${env:ProgramFiles(x86)}\Apache Software Foundation\Tomcat*" -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer })) {
+            $saved = @{}
+            foreach ($cn8 in @('tomcat-users.xml', 'web.xml', 'server.xml')) {
+                $cf8 = Join-Path $tc.FullName "conf\$cn8"
+                if (-not (Test-Path -LiteralPath $cf8 -PathType Leaf)) { continue }
+                $ti = Read-CpxText $cf8
+                # every second part is a comment and stays as it is
+                $parts = @([regex]::Split($ti.Text, '(?s)(<!--.*?-->)'))
+                $why8 = ''
+                for ($i8 = 0; $i8 -lt $parts.Count; $i8++) {
+                    if ($parts[$i8].StartsWith('<!--')) { continue }
+                    if ($cn8 -eq 'web.xml') { $parts[$i8] = [regex]::Replace($parts[$i8], '(?is)(<param-name>\s*listings\s*</param-name>\s*<param-value>)\s*true\s*(</param-value>)', '${1}false${2}'); $why8 = 'folder listings off' }
+                    elseif ($cn8 -eq 'server.xml') { if ($tc.FullName -notmatch '(?i)\\xampp\\') { $parts[$i8] = [regex]::Replace($parts[$i8], '(?i)(<Server\s+port=")8005(")', '${1}-1${2}'); $why8 = 'remote shutdown port off' } }
+                    else {
+                        $why8 = 'accounts with a standard password removed'
+                        foreach ($um in @([regex]::Matches($parts[$i8], '(?i)<user\s[^<>]*/>') | ForEach-Object { $_.Value })) {
+                            $tu = ''; $tp = ''
+                            if ($um -match '(?i)\s(?:username|name)\s*=\s*"([^"]*)"') { $tu = $Matches[1] }
+                            if ($um -match '(?i)\spassword\s*=\s*"([^"]*)"') { $tp = $Matches[1] }
+                            if (-not $tp -or $tp -ieq $tu -or $tp -match $tcStd) { $parts[$i8] = $parts[$i8].Replace($um, "<!-- CPX-disabled: account $($tu -replace '[^\w.]', '') had a standard password -->") }
+                        }
+                    }
+                }
+                $nt = -join $parts
+                if ($nt -ceq $ti.Text) { continue }
+                if (-not $c8Agg) { Add-CpxTodo "Tomcat ($why8): change it in $cf8"; continue }
+                $xd = New-Object System.Xml.XmlDocument; $xd.XmlResolver = $null
+                try { $xd.LoadXml($nt.TrimStart([char]0xFEFF)) } catch { Add-CpxTodo "Tomcat ($why8): change it by hand in $cf8"; continue }
+                $bk = Backup-CpxFile $cf8 'tomcat8'
+                if (-not $bk) { continue }
+                Write-CpxText $cf8 $ti $nt
+                $saved[$cf8] = $bk
+                Add-CpxChange 'Web8' "Tomcat: $why8" $cf8 'changed'
+            }
+            if ($saved.Count -eq 0) { continue }
+            foreach ($sv in @(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object { "$($_.PathName)".TrimStart('"') -like "$($tc.FullName)\*" -and "$($_.State)" -eq 'Running' })) {
+                try { Restart-Service -Name $sv.Name -Force -ErrorAction Stop }
+                catch {
+                    foreach ($sf in $saved.Keys) { Copy-Item -LiteralPath $saved[$sf] -Destination $sf -Force -ErrorAction SilentlyContinue }
+                    Start-Service -Name $sv.Name -ErrorAction SilentlyContinue
+                    Add-CpxTodo "Tomcat did not start with the safer settings, the old ones are back: $($tc.FullName)\conf"
+                }
+            }
+        }
+    } catch { Warn "EXT step BH (Tomcat) error: $($_.Exception.Message)" }
+
+    Info 'EXT: pack 8 finished'
+}
+if ($script:Cpx2Ran -or $script:Cpx6Ran -or $script:Cpx7Ran -or $script:Cpx8Ran) { Update-CpxChecklist }
 
 # ---------------------------------------------------------------------
 # 12. FINAL DEFENDER SCAN, GPO REFRESH & RESIDUAL CLEANUP
@@ -11815,6 +12469,7 @@ foreach ($sn in $script:CpSvcBefore) {
 if (Get-Command Invoke-CpxHealth -ErrorAction SilentlyContinue) { Invoke-CpxHealth }
 if (Get-Command Invoke-CpxPackHealth -ErrorAction SilentlyContinue) { Invoke-CpxPackHealth }
 if (Get-Command Invoke-CpxSafetyCheck -ErrorAction SilentlyContinue) { Invoke-CpxSafetyCheck }
+if (Get-Command Start-CpxUpdateAll -ErrorAction SilentlyContinue) { Start-CpxUpdateAll }
 Write-Host "Health Check Summary: $pCount PASS | $fCount FAIL | $sCount SKIP" -ForegroundColor Green
 if ($script:FailList.Count -gt 0) {
     Write-Host "`nFAILED CHECKS - fix these manually or inspect logs before the round ends:" -ForegroundColor Red
@@ -11859,7 +12514,8 @@ if (Get-Variable -Name CpxLedger -Scope Script -ErrorAction SilentlyContinue) {
 }
 Write-Host "Rollback bundle        : $($script:RollbackDir)" -ForegroundColor Cyan
 Write-Host "Deleted-files log      : $($script:DeletedCsv)" -ForegroundColor Cyan
-Write-Host "Windows Update log     : C:\CP-Notes\wu-install.log (background install; reboot only after safe)" -ForegroundColor Cyan
+Write-Host "Windows Update log     : C:\CP-Notes\wu-install.log (in the background; wait for a line with CP_WINDOWS_UPDATES_)" -ForegroundColor Cyan
+if (Get-CpxVar 'CpxUpdateAllStarted' $false) { Write-Host "Program updates log    : C:\CP-Notes\app-updates-all.log (in the background; wait for CP_ALL_APPS_DONE or CP_ALL_APPS_REVIEW)" -ForegroundColor Cyan }
 if ($script:CpAppUpdatesBg) { Write-Host "App updates log        : C:\CP-Notes\app-updates.log (background; check for CP_APP_UPDATES_DONE or CP_APP_UPDATES_REVIEW)" -ForegroundColor Cyan }
 if (Test-Path 'C:\CP-Notes\archives-to-review.txt') {
     Write-Host "Archives to review     : C:\CP-Notes\archives-to-review.txt" -ForegroundColor Cyan

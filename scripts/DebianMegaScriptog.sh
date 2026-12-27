@@ -920,6 +920,7 @@ Usage: sudo bash DebianMegaScriptog.sh [options]
   --unlisted delete|lock|keep   accounts not in --users (default: delete)
   --step-by-step          ask before every section (slower)
   --scan                  also run rootkit/antivirus scanners (slow)
+  --no-full-upgrade       only normal upgrades; no update that has to replace or remove a package
   --wait-for-upgrades     install all updates before finishing instead of in the background
   --full-audit            also run the full dpkg --verify report (slower)
   --aggressive            auto-approve high-confidence destructive fixes (default)
@@ -961,6 +962,7 @@ while [[ $# -gt 0 ]]; do
     --scan) RUN_SCANNERS="yes"; shift ;;
     --full-audit) FULL_AUDIT="yes"; shift ;;
     --full-upgrade) CLI_FULL_UPGRADE="yes"; shift ;;
+    --no-full-upgrade) CLI_FULL_UPGRADE="no"; shift ;;
     --wait-for-upgrades|--foreground-upgrade) FOREGROUND_UPGRADE="yes"; shift ;;
     --keep-passwords) CLI_KEEP_PASSWORDS="yes"; shift ;;
     --unlisted) CLI_UNLISTED="${2:-}"; shift 2 ;;
@@ -2255,7 +2257,7 @@ sec_ssh() {
 sec_remove() {
   echo -e "\n${Y}=== Module 8: Prohibited Software & Unneeded Services ===${N}"
   if ask "Purge prohibited tools and unneeded service packages (respecting kept list)?"; then
-    refresh_apt_metadata >/dev/null 2>&1 || true
+    ext8_apt_refresh early || true
     local purge_candidates inst_p dep
     purge_candidates=$(
       for pat in $PROHIBITED_PKGS $BAD_SERVICE_PKGS; do
@@ -2447,19 +2449,8 @@ sec_files() {
 sec_network() {
   echo -e "\n${Y}=== Module 11: Apt Sources, Hosts, DNS & UFW Firewall ===${N}"
   if ask "Verify Debian APT repositories, clean /etc/hosts, configure DNS, and enforce UFW firewall?"; then
-    if ! refresh_apt_metadata; then
-      case "$REPAIR_APT_IF_BROKEN" in
-        yes|YES)
-          if getent hosts deb.debian.org >/dev/null 2>&1 || getent hosts security.debian.org >/dev/null 2>&1; then
-            repair_debian_official_sources || true
-          else
-            finding "apt-get update failed and the Debian mirrors do not resolve (no network?) - sources left unchanged"
-          fi ;;
-        ask) ask_dangerous "APT update reported errors. Replace sources with official Debian repos after backup?" && repair_debian_official_sources || true ;;
-      esac
-    else
-      log "Official Debian APT sources verified clean"
-    fi
+    if ext8_apt_refresh; then log "The package lists are up to date"
+    else finding "The package lists could not be refreshed (no network, or the package sources are broken)"; fi
 
     local hosts_tmp sys_host
     hosts_tmp=$(mktemp)
@@ -2817,7 +2808,7 @@ EOF
 sec_upgrade() {
   echo -e "\n${Y}=== Module 15: Package Upgrades & Unattended Security Updates ===${N}"
   if [ "$ALL_MODULES" = "yes" ] || ask_timed "Run system upgrades, browser updates, guarded autoremove, and enable unattended-upgrades?" "Y"; then
-    if refresh_apt_metadata; then
+    if ext8_apt_refresh; then
       for pkg in $INSTALL_PACKAGES; do
         [ -n "$pkg" ] && ! installed_pkg "$pkg" && { $APT install "$pkg" >> "$LOG" 2>&1 && log "Installed $pkg" || warn "Failed installing $pkg"; }
       done
@@ -2833,10 +2824,8 @@ sec_upgrade() {
       done
       enable_required_services
       if [ "${FOREGROUND_UPGRADE:-no}" = "yes" ] || [ "${STEP_BY_STEP:-no}" = "yes" ]; then
-        DEBIAN_FRONTEND=noninteractive apt-get upgrade -y >> "$LOG" 2>&1 && log "Completed apt-get upgrade" || warn "apt-get upgrade failed"
-        if [ "$FULL_UPGRADE_POLICY" = "yes" ]; then
-          DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y >> "$LOG" 2>&1 && log "Completed apt-get dist-upgrade" || warn "apt-get dist-upgrade failed"
-        fi
+        CPX_BG_UPGRADE="yes"; CPX_BG_UPGRADE_FULL="$FULL_UPGRADE_POLICY"
+        ext_start_background_upgrade wait || warn "Some updates failed - read $CPX_BG_LOG"
         for pkg in firefox firefox-esr chromium chromium-browser google-chrome-stable openssh-server openssh-client; do
           installed_pkg "$pkg" && DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade "$pkg" >> "$LOG" 2>&1 || true
         done
@@ -8280,8 +8269,9 @@ ext_space_ok() {
   return 0
 }
 
+# ext_start_background_upgrade [wait]: updates everything on this VM: packages, kernel, snaps, Flatpaks.
 ext_start_background_upgrade() {
-  local job="$CPX_DIR/background-upgrade.sh" free inhibit=""
+  local job="$CPX_DIR/background-upgrade.sh" free inhibit="" meta="" keep="" w
   [ "$CPX_BG_UPGRADE" = "yes" ] || return 0
   [ "${SELF_TEST:-no}" = "yes" ] && return 0
   command -v apt-get >/dev/null 2>&1 || return 0
@@ -8298,19 +8288,51 @@ ext_start_background_upgrade() {
   }
   # --with-new-pkgs lets held-back security updates (new kernels, new library dependencies) install,
   # but only when the disk has room for them.
+  ext_space_ok && meta=$(ext8_kernel_meta | tr '\n' ' ')
+  for w in ${REQUIRED_SOFTWARE:-} ${KEEP_SERVICES:-}; do
+    [[ "$w" =~ ^[A-Za-z0-9][A-Za-z0-9+.-]+$ ]] && { w="${w,,}"; w="${w//./[.]}"; keep="$keep|${w//+/[+]}"; }
+  done
   {
     echo '#!/bin/bash'
     echo 'export PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l UCF_FORCE_CONFFOLD=1 APT_LISTCHANGES_FRONTEND=none'
-    printf 'FULL=%q; NEWPKGS=%q; KEEP=%q\n' "$CPX_BG_UPGRADE_FULL" "$(ext_space_ok && echo --with-new-pkgs)" "^Remv ${CP_PROTECTED_PKG_RE#^}"
+    printf 'FULL=%q; NEWPKGS=%q; KEEP=%q; WANT=%q; META=%q\n' "$CPX_BG_UPGRADE_FULL" "$(ext_space_ok && echo --with-new-pkgs)" "^Remv ${CP_PROTECTED_PKG_RE#^}" "^Remv (${keep#|})([: ]|\$)" "$meta"
     cat <<'CPXUPGRADE'
-o="-o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+o="-o DPkg::Lock::Timeout=900 -o Acquire::Retries=3 -o APT::Get::Always-Include-Phased-Updates=true -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 rc=0
-apt-get $o upgrade -y $NEWPKGS || rc=1
-if [ "$FULL" = yes ] && [ "$rc" = 0 ]; then
-  bad=$(apt-get -s dist-upgrade 2>/dev/null | grep -E "$KEEP" | head -n 5)
-  if [ -n "$bad" ]; then echo "Full upgrade skipped, it would remove: $bad"
-  else apt-get $o dist-upgrade -y || rc=1; fi
+step() { echo; echo "--- $* ($(date '+%T'))"; }
+# 0 = this apt-get call removes nothing that the VM or the README needs
+safe() {
+  bad=$(apt-get -s $o "$@" 2>/dev/null | grep -E -e "$KEEP" -e "$WANT" | head -n 5)
+  [ -z "$bad" ] && return 0
+  echo "Skipped 'apt-get $*', it would remove: $bad"
+  return 1
+}
+step "Refreshing the package lists"
+apt-get $o update || { sleep 15; apt-get $o update; } || echo "Some package sources gave errors, going on with the others"
+step "Updating all packages"
+if ! apt-get $o upgrade -y $NEWPKGS; then
+  step "Repairing the package system, then trying again"
+  dpkg --force-confdef --force-confold --configure -a
+  safe -f install && apt-get $o -f install -y
+  if ! apt-get $o upgrade -y $NEWPKGS --fix-missing; then
+    step "Updating the packages one by one"
+    miss=0
+    for p in $(apt-get -s $o upgrade 2>/dev/null | awk '/^Inst / {print $2}'); do
+      if safe install --only-upgrade "$p" && apt-get $o install -y --only-upgrade "$p"; then miss=0; else rc=1; miss=$((miss + 1)); echo "NOT UPDATED: $p"; fi
+      [ "$miss" -lt 5 ] || { echo "Five failures in a row, stopping here"; break; }
+    done
+  fi
 fi
+if [ -n "$NEWPKGS" ]; then
+  if [ -n "$META" ]; then
+    step "Installing the bundle that brings kernel updates: $META"
+    safe install $META && { apt-get $o install -y $META || echo "The kernel bundle could not be installed"; }
+  fi
+  if [ "$FULL" = yes ]; then
+    step "Updating the packages that need other packages replaced"
+    safe dist-upgrade && { apt-get $o dist-upgrade -y || rc=1; }
+  fi
+else echo "Not enough disk space for a newer kernel - free some space, then run: sudo apt-get dist-upgrade"; fi
 dpkg --force-confdef --force-confold --configure -a || rc=1
 # every kernel needs its start-up image, otherwise the VM cannot start
 if command -v update-initramfs >/dev/null 2>&1; then
@@ -8322,10 +8344,37 @@ if command -v update-initramfs >/dev/null 2>&1; then
     command -v update-grub >/dev/null 2>&1 && update-grub
   done
 fi
+apt-get clean
+# programs that apt does not know about (stopping a slow one half-way does no harm)
+if command -v snap >/dev/null 2>&1 && [ -S /run/snapd.socket ]; then
+  step "Updating all snaps"
+  timeout 1800 snap refresh || echo "Some snaps were not updated - a program that is open cannot be: close it, then run: sudo snap refresh"
+fi
+if command -v flatpak >/dev/null 2>&1; then
+  step "Updating all Flatpaks"
+  timeout 1800 flatpak update --system -y --noninteractive || echo "Some Flatpaks were not updated"
+  for h in /home/*/.local/share/flatpak/repo; do
+    [ -d "$h" ] || continue
+    u=$(stat -c %U "$h")
+    [ "$u" != root ] && timeout 900 runuser -u "$u" -- flatpak update --user -y --noninteractive
+  done
+fi
+step "Result"
+left=$(apt-get -s $o dist-upgrade 2>/dev/null | awk '/^Inst / {print $2}' | tr '\n' ' ')
+if [ -n "$left" ]; then echo "Still waiting for an update: $left"; else echo "Every package is up to date"; fi
+[ -e /var/run/reboot-required ] && echo "A restart is needed to use the new kernel or system files. Save your work and check your score first."
 if [ "$rc" = 0 ]; then echo CP_UPGRADE_DONE; else echo CP_UPGRADE_FAILED; exit 1; fi
 CPXUPGRADE
   } > "$job" 2>/dev/null || { ext_fail "apt" "Cannot write $job. Background upgrade skipped."; CPX_BG_UPGRADE=no; return 1; }
   chmod 700 "$job"
+  if [ "${1:-}" = "wait" ]; then
+    echo "    Installing every update now. This can take 5 to 30 minutes..."
+    CPX_BG_UPGRADE=no
+    /bin/bash "$job" < /dev/null 2>&1 | tee -a "$CPX_BG_LOG" | grep --line-buffered -E '^(--- |CP_|Still|Every|NOT UPDATED|Skipped)' | sed 's/^/    /'
+    if grep -q '^CP_UPGRADE_DONE' "$CPX_BG_LOG"; then ext_change "apt" "all packages, snaps and Flatpaks" "updated" "log: $CPX_BG_LOG"; return 0; fi
+    ext_todo "apt" "Some updates failed. Read $CPX_BG_LOG, then run: sudo apt-get update && sudo apt-get dist-upgrade"
+    return 1
+  fi
   # The VM asks before it shuts down or sleeps while packages are being replaced.
   if command -v systemd-inhibit >/dev/null 2>&1 && timeout 10 systemd-inhibit --what=shutdown:sleep --mode=block true >/dev/null 2>&1; then
     inhibit="systemd-inhibit --what=shutdown:sleep --mode=block --who=CyberPatriot-script --why=Installing-updates"
@@ -8338,8 +8387,8 @@ CPXUPGRADE
   else
     nohup setsid nice -n 10 $inhibit /bin/bash -c "/bin/bash '$job' >> $CPX_BG_LOG 2>&1" >/dev/null 2>&1 < /dev/null &
   fi
-  ext_change "apt" "full package upgrade" "started in the background" "log: $CPX_BG_LOG"
-  echo -e "\n${Y}[EXT] The remaining package upgrades are installing in the BACKGROUND.${N}"
+  ext_change "apt" "updates of all packages, the kernel, snaps and Flatpaks" "started in the background" "log: $CPX_BG_LOG"
+  echo -e "\n${Y}[EXT] Everything on this VM is being updated in the BACKGROUND (packages, kernel, snaps, Flatpaks).${N}"
   echo -e "${Y}      Do NOT restart or switch off the VM until the log says CP_UPGRADE_DONE. If it says CP_UPGRADE_FAILED, read the log.${N}"
   echo -e "${Y}      tail -f $CPX_BG_LOG${N}"
   return 0
@@ -11912,6 +11961,617 @@ sec_ext7_health() {
   ext7_safety_check
   return 0
 }
+
+# =====================================================================
+# EXTENSION PACK V8 (CPX8): games by package group, renamed music/video files, files that root runs,
+# start-up accounts, more servers and desktops, kernel updates
+# =====================================================================
+CPX8_RAN="no"
+CPX8_GAME_KEEP_RE='^(fortune|fortunes|cowsay|lolcat|sl$|joystick|jstest|steam-devices|gamemode|libgamemode|game-data-packager)'
+CPX8_MEDIA_MIME_RE='^(audio/(mpeg|x-wav|wav|ogg|flac|x-flac|x-m4a|mp4|aac|x-aiff|x-ms-wma)|video/(mp4|x-matroska|webm|quicktime|x-msvideo|x-flv|mpeg|x-ms-asf|x-ms-wmv|ogg|3gpp|x-m4v)|application/ogg)$'
+declare -A CPX8_ROOTRUN=()
+
+# --- CPX8-1: every game and attack tool bundle, whatever its name is --------------------------------------------
+ext8_is_game_launcher() { grep -Eq '^Categories=([^;]*;)*[A-Za-z]*Game(;|[[:space:]]*$)' "$1" 2>/dev/null; }
+
+# Moves a folder to quarantine unless that means copying gigabytes to another disk.
+ext8_move_folder() {
+  local d="$1" why="$2" size
+  [ -d "$d" ] && [ ! -L "$d" ] || return 1
+  if [ "$(stat -c %d -- "$d" 2>/dev/null)" != "$(stat -c %d -- "$CPX_BACKUP_DIR" 2>/dev/null)" ]; then
+    size=$(timeout 30 du -sk -- "$d" 2>/dev/null | cut -f1)
+    if ! [[ "$size" =~ ^[0-9]+$ ]] || [ "$size" -gt 1048576 ]; then ext_todo "packages8" "Delete this folder by hand, it is too large to move: $d ($why)"; return 1; fi
+  fi
+  ext_quarantine "$d" "$why"
+}
+
+ext8_games() {
+  echo -e "\n${CPX_CYAN}--- CPX8: games and attack tool bundles of any name ---${N}"
+  local p sec f app h u d seen=" "
+  ext6_wanted games gaming && { ext_note "packages8" "Games stay: the README mentions them"; return 0; }
+  while IFS=$'\t' read -r p sec <&3; do
+    case "$sec" in
+      games|*/games) ;;
+      *) [[ "$p" =~ ^(kali-(linux|tools)|parrot-tools) ]] || continue ;;
+    esac
+    [[ "$p" =~ $CPX8_GAME_KEEP_RE ]] && continue
+    ext6_wanted "$p" && continue
+    # an earlier removal may have taken it along
+    dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii' || continue
+    if ext_may_destroy; then ext_purge_pkg "$p"; else ext_todo "packages8" "Game or attack tool bundle installed: $p"; fi
+  done 3< <(dpkg-query -W -f='${Package}\t${Section}\t${db:Status-Abbrev}\n' 2>/dev/null | awk -F'\t' '$3 ~ /^ii/ {print $1 "\t" $2}')
+  if command -v snap >/dev/null 2>&1; then
+    for f in /var/lib/snapd/desktop/applications/*.desktop; do
+      [ -f "$f" ] && ext8_is_game_launcher "$f" || continue
+      app="${f##*/}"; app="${app%%_*}"
+      case "$seen" in *" $app "*) continue ;; esac
+      seen="$seen$app "
+      ext6_wanted "$app" && continue
+      if ext_may_destroy && timeout 300 snap remove --purge "$app" >/dev/null 2>&1; then ext_change "packages8" "snap:$app" "removed" "game"
+      else ext_todo "packages8" "Game installed as a snap: $app"; fi
+    done
+  fi
+  if command -v flatpak >/dev/null 2>&1; then
+    for f in /var/lib/flatpak/exports/share/applications/*.desktop /home/*/.local/share/flatpak/exports/share/applications/*.desktop; do
+      [ -f "$f" ] && ext8_is_game_launcher "$f" || continue
+      app="${f##*/}"; app="${app%.desktop}"
+      ext6_wanted "$app" && continue
+      u="root"; case "$f" in /home/*) u="${f#/home/}"; u="${u%%/*}" ;; esac
+      if ext_may_destroy; then
+        if [ "$u" = "root" ]; then timeout 300 flatpak uninstall --system -y "$app" >/dev/null 2>&1
+        else timeout 300 runuser -u "$u" -- flatpak uninstall --user -y "$app" >/dev/null 2>&1; fi
+        [ -e "$f" ] || { ext_change "packages8" "flatpak:$app" "removed" "game"; continue; }
+      fi
+      ext_todo "packages8" "Game installed as a Flatpak: $app"
+    done
+  fi
+  # Games and stores that people unpacked into their own folder
+  while IFS= read -r h <&4; do
+    if ! ext6_wanted steam minecraft lutris; then
+      for d in .steam .local/share/Steam .minecraft .tlauncher .local/share/lutris .local/share/PrismLauncher; do
+        [ -d "$h/$d" ] && [ ! -L "$h/$d" ] || continue
+        if ext_may_destroy; then ext8_move_folder "$h/$d" "game folder"; else ext_todo "packages8" "Game folder: $h/$d"; fi
+      done
+    fi
+    for f in "$h"/.local/share/applications/*.desktop "$h"/Desktop/*.desktop; do
+      [ -f "$f" ] && ext8_is_game_launcher "$f" || continue
+      ext6_wanted "$(basename "$f" .desktop)" && continue
+      if ext_may_destroy; then ext_quarantine "$f" "start entry of a game: $(grep -m 1 '^Exec=' "$f" 2>/dev/null | cut -c1-120)"; else ext_todo "packages8" "Start entry of a game: $f"; fi
+    done
+  done 4< <(ext_homes)
+  for d in /opt/* /usr/local/games/*; do
+    [ -d "$d" ] && [ ! -L "$d" ] && ! ext_pkg_owned "$d" || continue
+    p=""
+    for f in "$d"/*.desktop /usr/share/applications/*.desktop /usr/local/share/applications/*.desktop; do
+      [ -f "$f" ] && grep -Fq -- "$d/" "$f" 2>/dev/null && ext8_is_game_launcher "$f" && { p="$f"; break; }
+    done
+    [ -n "$p" ] || continue
+    ext6_wanted "${d##*/}" && continue
+    if ext_may_destroy; then ext8_move_folder "$d" "game (not from a package)"; else ext_todo "packages8" "Game folder: $d"; fi
+  done
+  return 0
+}
+
+# --- CPX8-2: music and video files outside the home folders, or renamed to look harmless ------------------------
+ext8_media() {
+  [ -n "${PROHIBITED_MEDIA_EXTS:-}" ] || return 0
+  echo -e "\n${CPX_CYAN}--- CPX8: hidden and renamed music and video files ---${N}"
+  local f mime ext own n t0
+  local -a expr=() dirs=()
+  for ext in $PROHIBITED_MEDIA_EXTS; do ext="${ext#.}"; [[ "$ext" =~ ^[A-Za-z0-9]+$ ]] && expr+=(-o -iname "*.$ext"); done
+  [ "${#expr[@]}" -gt 0 ] || return 0
+  expr=("${expr[@]:1}")
+  own=$(mktemp /tmp/cpx.XXXXXX 2>/dev/null) || return 0
+  cat /var/lib/dpkg/info/*.list 2>/dev/null | grep -Ei '[.](mp3|mp4|m4a|m4v|wav|flac|ogg|oga|aac|wma|avi|mkv|mov|wmv|mpe?g|webm|3gp|flv)$' > "$own"
+  if ext_pkg_db_ok; then
+    while IFS= read -r -d '' f <&3; do
+      grep -Fxq -- "$f" "$own" && continue
+      ext_protected_path "$f" && continue
+      case "$f" in
+        /srv/*|/var/www/*) if [ "${REQ_WEB:-no}" = "yes" ]; then ext_todo "files8" "Music or video file in a website folder: $f - delete it if the site does not need it"; continue; fi ;;
+      esac
+      if ext_may_destroy; then ext_quarantine "$f" "music or video file from no package"; else ext_todo "files8" "Music or video file: $f"; fi
+    done 3< <(timeout 120 find /opt /srv /usr /var /mnt -xdev \( -path /var/lib/snapd -o -path /var/lib/flatpak -o -path /var/lib/docker -o -path /var/lib/containerd -o -path /var/cache -o -path /var/backups -o -path "$CPX_BACKUP_DIR" -o -path /usr/share/doc \) -prune -o -type f \( "${expr[@]}" \) -print0 2>/dev/null)
+  fi
+  rm -f "$own"
+  # What a file really is stands in its first bytes, not in its name
+  if command -v file >/dev/null 2>&1; then
+    mapfile -t dirs < <(ext_homes)
+    n=0; t0=$SECONDS
+    while IFS= read -r -d '' f <&3 && IFS= read -r mime <&3; do
+      n=$((n + 1))
+      [ $((SECONDS - t0)) -lt 150 ] || { ext_todo "files8" "The search for renamed music and video files stopped after $n files (too many)"; break; }
+      mime="${mime//[[:space:]]/}"
+      [[ "$mime" =~ $CPX8_MEDIA_MIME_RE ]] || continue
+      ext="${f##*/}"; case "$ext" in *.*) ext="${ext##*.}"; ext="${ext,,}" ;; *) ext="" ;; esac
+      # a type that the user chose to keep, or one that the earlier step already looked at
+      ext_word_in "$ext" "${CP_DEFAULT_MEDIA:-} ${PROHIBITED_MEDIA_EXTS:-} opus mid midi ts" && continue
+      ext_protected_path "$f" && continue
+      ext_pkg_owned "$f" && continue
+      # MPEG audio without a title block looks like many other files: only reported
+      if [ "$mime" = "audio/mpeg" ] && [ "$(head -c 3 -- "$f" 2>/dev/null | tr -d '\0')" != "ID3" ]; then ext_todo "files8" "This may be a renamed music file: $f"; continue; fi
+      if ext_may_destroy; then ext_quarantine "$f" "renamed music or video file ($mime)"; else ext_todo "files8" "Renamed music or video file ($mime): $f"; fi
+    done 3< <(find "${dirs[@]}" /opt /srv /usr/local /tmp /var/tmp -xdev -maxdepth 8 -type f -size +30k \
+                ! -path '*/.cache/*' ! -path '*/.config/*' ! -path '*/.mozilla/*' ! -path '*/.thunderbird/*' ! -path '*/.local/share/*' ! -path '*/snap/*' ! -path '*/node_modules/*' ! -path '*/.git/*' \
+                -print0 2>/dev/null | xargs -0 -r file -0 --mime-type -- 2>/dev/null)
+  fi
+  # Packed collections
+  if command -v unzip >/dev/null 2>&1; then
+    mapfile -t dirs < <(ext_homes)
+    while IFS= read -r -d '' f <&3; do
+      n=$(timeout 10 unzip -Z1 "$f" 2>/dev/null | grep -Eic '[.](mp3|mp4|m4a|flac|wav|avi|mkv|mov|wmv|webm)$')
+      [ "${n:-0}" -gt 0 ] && ext_todo "files8" "$f contains $n music or video file(s) - delete it unless the README needs it"
+    done 3< <(find "${dirs[@]}" /opt /srv -xdev -maxdepth 6 -type f -iname '*.zip' ! -path '*/.cache/*' -print0 2>/dev/null)
+  fi
+  return 0
+}
+
+# --- CPX8-3: programs and scripts that root runs, but other people can change -----------------------------------
+# 0 = a normal user can change this file or folder
+ext8_loose() {
+  local uid gid mode
+  read -r uid gid mode <<< "$(stat -c '%u %g %a' -- "$1" 2>/dev/null)"
+  [[ "$uid" =~ ^[0-9]+$ ]] && [[ "$gid" =~ ^[0-9]+$ ]] && [[ "$mode" =~ ^[0-7]+$ ]] || return 1
+  [ "$uid" -ge 1000 ] && return 0
+  mode=$((8#$mode))
+  # a sticky folder (/tmp) lets everybody create files, but not replace those of others
+  [ -d "$1" ] && [ $((mode & 512)) -ne 0 ] && return 1
+  [ $((mode & 2)) -ne 0 ] && return 0
+  [ $((mode & 16)) -ne 0 ] && [ "$gid" -ge 1000 ]
+}
+
+ext8_note_files() { # WHY LINE: remembers every file named in a command line
+  local why="$1" t
+  local -a w=()
+  read -ra w <<< "$2"
+  for t in "${w[@]}"; do
+    t="${t#"${t%%[!@:+!-]*}"}"; t="${t//[\"\';]/}"
+    [[ "$t" == /* ]] && [ -f "$t" ] || continue
+    case "$t" in /proc/*|/sys/*|/dev/*|/snap/*|/var/lib/snapd/*|/var/lib/docker/*) continue ;; esac
+    [ -n "${CPX8_ROOTRUN[$t]+x}" ] || CPX8_ROOTRUN[$t]="$why"
+  done
+  return 0
+}
+
+ext8_collect_rootrun() {
+  local f line u
+  CPX8_ROOTRUN=()
+  for f in /etc/systemd/system/*.service /etc/systemd/system/*.service.d/*.conf /usr/local/lib/systemd/system/*.service; do
+    [ -f "$f" ] || continue
+    u=$(sed -nE 's/^[[:space:]]*User[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p' "$f" 2>/dev/null | tail -n 1)
+    case "$u" in ''|root|0) ;; *) continue ;; esac
+    while IFS= read -r line <&3; do ext8_note_files "service ${f##*/}" "${line#*=}"; done 3< <(grep -E '^[[:space:]]*(ExecStart|ExecStartPre|ExecStartPost|ExecReload|ExecStop|ExecStopPost|EnvironmentFile)[[:space:]]*=' "$f" 2>/dev/null)
+  done
+  for f in /etc/crontab /etc/cron.d/*; do
+    [ -f "$f" ] || continue
+    while IFS= read -r line <&3; do ext8_note_files "scheduled job in $f" "$line"; done 3< <(awk '!/^[ \t]*#/ && ($6 == "root" || ($1 ~ /^@/ && $2 == "root"))' "$f" 2>/dev/null)
+  done
+  for f in /var/spool/cron/crontabs/root /etc/anacrontab /etc/rc.local; do
+    [ -f "$f" ] || continue
+    while IFS= read -r line <&3; do ext8_note_files "$f" "$line"; done 3< <(grep -Ev '^[[:space:]]*(#|$)' "$f" 2>/dev/null)
+  done
+  while IFS= read -r line <&3; do ext8_note_files "a sudo rule" "${line//,/ }"; done 3< <(cat /etc/sudoers /etc/sudoers.d/* 2>/dev/null | grep -Ev '^[[:space:]]*(#|$|Defaults)')
+  for f in /etc/cron.hourly/* /etc/cron.daily/* /etc/cron.weekly/* /etc/cron.monthly/* /etc/init.d/* /etc/profile.d/*.sh /etc/rc.local /usr/local/bin/* /usr/local/sbin/*; do
+    [ -f "$f" ] && [ -z "${CPX8_ROOTRUN[$f]+x}" ] && CPX8_ROOTRUN[$f]="runs with root rights"
+  done
+  return 0
+}
+
+ext8_fix_loose() { # PATH WHY: 0 when nobody but root can change it afterwards
+  local f="$1" why="$2" was
+  ext8_loose "$f" || return 0
+  ext_protected_path "$f" && return 1
+  was=$(stat -c '%U:%G %a' -- "$f" 2>/dev/null)
+  if ext_may_destroy; then
+    [ "$(stat -c %u -- "$f" 2>/dev/null)" -ge 1000 ] 2>/dev/null && chown root -- "$f" 2>/dev/null
+    chmod go-w -- "$f" 2>/dev/null
+    if ! ext8_loose "$f"; then ext_change "perms8" "$f" "only root can change it now" "was $was; $why"; return 0; fi
+  fi
+  ext_todo "perms8" "Normal users can change $f ($was), but $why"
+  return 1
+}
+
+ext8_root_run() {
+  echo -e "\n${CPX_CYAN}--- CPX8: files that root runs ---${N}"
+  local f r d why
+  ext8_collect_rootrun
+  for f in "${!CPX8_ROOTRUN[@]}"; do
+    why="root runs it: ${CPX8_ROOTRUN[$f]}"
+    r=$(readlink -f -- "$f" 2>/dev/null); [ -n "$r" ] && [ -f "$r" ] || continue
+    case "$r" in
+      /home/*|/tmp/*|/var/tmp/*|/dev/shm/*)
+        # Its folder belongs to a person, so closing only the file would not help.
+        ext8_loose "$r" || ext8_loose "${r%/*}" || continue
+        ext_todo "perms8" "$r lies in a folder of a normal user, but $why. Move it to /usr/local/sbin or remove the job"
+        continue ;;
+    esac
+    ext8_fix_loose "$r" "$why"
+    d="${r%/*}"
+    while [ -n "$d" ] && [ "$d" != "/" ]; do
+      ext8_fix_loose "$d" "a program inside is run by root (${r##*/})"
+      d="${d%/*}"
+    done
+  done
+  return 0
+}
+
+# --- CPX8-4: accounts that come back, dates that never expire, the computer's own name --------------------------
+ext8_sysusers_bad() {
+  local t n id rest
+  read -r t n id rest <<< "$1"
+  case "$t" in
+    u|'u!'|u-) [[ "$id" =~ ^0(:|$) ]] && return 0; [[ "$rest" =~ /(ba|da|z|k|c|tc|fi)?sh([[:space:]\"]|$) ]] ;;
+    m) case "$id" in sudo|root|admin|wheel|shadow|disk|docker|lxd|adm) return 0 ;; esac; return 1 ;;
+    *) return 1 ;;
+  esac
+}
+
+ext8_accounts() {
+  echo -e "\n${CPX_CYAN}--- CPX8: accounts and names ---${N}"
+  local f line u last today h
+  for f in /etc/sysusers.d/*.conf /run/sysusers.d/*.conf /usr/local/lib/sysusers.d/*.conf /usr/lib/sysusers.d/*.conf; do
+    [ -f "$f" ] && [ ! -L "$f" ] && ! ext_pkg_owned "$f" || continue
+    while IFS= read -r line <&3 || [ -n "$line" ]; do
+      ext8_sysusers_bad "$line" || continue
+      if ext_may_destroy; then ext_quarantine "$f" "creates an account with too many rights at every start: ${line:0:100}"; else ext_todo "accounts8" "$f creates an account at every start: ${line:0:100}"; fi
+      break
+    done 3< <(cat "$f")
+  done
+  # "Last changed" in the future: the password never runs out
+  today=$(( $(date +%s) / 86400 ))
+  while IFS=: read -r u _ last _ <&3; do
+    [[ "$last" =~ ^[0-9]+$ ]] && [ "$last" -gt $((today + 1)) ] || continue
+    if chage -d "$today" "$u" 2>/dev/null; then ext_change "accounts8" "$u" "password date set to today" "it was in the future, so the password never ran out"
+    else ext_todo "accounts8" "The password of $u was 'changed' in the future - set it to today: sudo chage -d $(date +%F) $u"; fi
+  done 3< <(getent shadow 2>/dev/null)
+  line=$(cut -d: -f1 /etc/passwd 2>/dev/null | sort | uniq -d | tr '\n' ' ')
+  [ -n "$line" ] && ext_todo "accounts8" "Account names that exist twice in /etc/passwd: $line- keep the first line only (sudo vipw)"
+  line=$(cut -d: -f1 /etc/group 2>/dev/null | sort | uniq -d | tr '\n' ' ')
+  [ -n "$line" ] && ext_todo "accounts8" "Group names that exist twice in /etc/group: $line- keep the first line only (sudo vigr)"
+  # A computer that does not know its own name makes every sudo wait
+  h=$(hostname 2>/dev/null)
+  if [[ "$h" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] && [ -f /etc/hosts ] && [ ! -L /etc/hosts ] && ! grep -Eiq "^[^#]*[[:space:]]${h//./[.]}([[:space:]]|\$)" /etc/hosts; then
+    ext_backup /etc/hosts
+    if grep -Eq '^[[:space:]]*127[.]0[.]1[.]1[[:space:]]' /etc/hosts; then sed -i -E "s/^([[:space:]]*127[.]0[.]1[.]1[[:space:]]+)/\1$h /" /etc/hosts; else ext_append_line /etc/hosts "127.0.1.1 $h"; fi
+    ext_change "network8" "/etc/hosts" "added the name of this computer" "127.0.1.1 $h"
+  fi
+  return 0
+}
+
+# --- CPX8-5: database, message and log servers ------------------------------------------------------------------
+ext8_mongo_users() {
+  local sh
+  for sh in mongosh mongo; do
+    command -v "$sh" >/dev/null 2>&1 || continue
+    timeout 20 "$sh" --quiet --eval 'print("users=" + db.getSiblingDB("admin").system.users.countDocuments({}))' 2>/dev/null < /dev/null | sed -n 's/^users=\([0-9][0-9]*\).*/\1/p' | head -n 1
+    return 0
+  done
+}
+
+ext8_servers() {
+  echo -e "\n${CPX_CYAN}--- CPX8: MongoDB, RabbitMQ, Mosquitto, FreeRADIUS, log receivers ---${N}"
+  local f n ch s
+  f=/etc/mongod.conf
+  if [ -f "$f" ] && [ ! -L "$f" ]; then
+    ch=0
+    if ! ext_port_readme_allowed 27017 tcp; then
+      ext6_sed "$f" "mongodb8" "answers on this computer only" "" -e 's/^([[:space:]]*bindIpAll:[[:space:]]*)true/\1false/' -e 's/^([[:space:]]*bindIp:[[:space:]]*).*(0[.]0[.]0[.]0|::([],"[:space:]]|$)).*$/\1127.0.0.1/' && ch=1
+    fi
+    if ! grep -Eq '^[[:space:]]+authorization:[[:space:]]*"?enabled' "$f"; then
+      n=$(ext8_mongo_users)
+      if [[ "$n" =~ ^[1-9] ]]; then
+        if grep -Eq '^[[:space:]]+authorization:' "$f"; then ext6_sed "$f" "mongodb8" "asks for a login" "" 's/^([[:space:]]+authorization:[[:space:]]*).*/\1enabled/' && ch=1
+        elif grep -Eq '^security:[[:space:]]*$' "$f"; then ext6_sed "$f" "mongodb8" "asks for a login" "" 's/^security:[[:space:]]*$/security:\n  authorization: enabled/' && ch=1
+        elif ! grep -Eq '^security:' "$f"; then ext_backup "$f"; ext_append_line "$f" "security:"; ext_append_line "$f" "  authorization: enabled"; ext_change "mongodb8" "$f" "asks for a login"; ch=1; fi
+      elif systemctl is-active --quiet mongod 2>/dev/null; then
+        ext_todo "mongodb8" "MongoDB lets everybody in. Create an administrator in it first, then set 'authorization: enabled' under 'security:' in $f"
+      fi
+    fi
+    [ "$ch" -eq 1 ] && ext_restart_or_restore mongod "$f"
+  fi
+  for f in /etc/rabbitmq/rabbitmq.conf /etc/rabbitmq/conf.d/*.conf; do
+    [ -f "$f" ] && ext6_sed "$f" "rabbitmq8" "the guest account works on this computer only" "" 's/^([[:space:]]*loopback_users([.]guest)?[[:space:]]*=[[:space:]]*(none|false).*)$/# CPX-disabled: \1/' && ext_restart_or_restore rabbitmq-server "$f"
+  done
+  f=/etc/rabbitmq/rabbitmq.config
+  [ -f "$f" ] && ext6_sed "$f" "rabbitmq8" "the guest account works on this computer only" "" 's/[{]loopback_users,[[:space:]]*\[[[:space:]]*\][}]/{loopback_users, [<<"guest">>]}/' && ext_restart_or_restore rabbitmq-server "$f"
+  for f in /etc/mosquitto/mosquitto.conf /etc/mosquitto/conf.d/*.conf; do
+    [ -f "$f" ] && grep -Eq '^[[:space:]]*allow_anonymous[[:space:]]+true' "$f" || continue
+    if grep -Eqs '^[[:space:]]*(password_file|auth_plugin|plugin)[[:space:]]' /etc/mosquitto/mosquitto.conf /etc/mosquitto/conf.d/*.conf; then
+      ext6_sed "$f" "mosquitto8" "asks for a login" "" 's/^([[:space:]]*allow_anonymous[[:space:]]+)true/\1false/' && ext_restart_or_restore mosquitto "$f"
+    elif systemctl is-active --quiet mosquitto 2>/dev/null; then
+      ext_todo "mosquitto8" "Mosquitto lets everybody in: create a password file (mosquitto_passwd), then set 'allow_anonymous false' in $f"
+    fi
+  done
+  for f in /etc/freeradius/*/clients.conf /etc/freeradius/clients.conf; do
+    [ -f "$f" ] && grep -Eq '^[[:space:]]*secret[[:space:]]*=[[:space:]]*testing123' "$f" && systemctl is-active --quiet freeradius 2>/dev/null && ext_todo "radius8" "FreeRADIUS uses its public example secret (testing123) in $f"
+  done
+  if ! ext6_wanted journal-remote; then
+    for s in systemd-journal-remote.socket systemd-journal-remote.service systemd-journal-gatewayd.socket systemd-journal-gatewayd.service; do ext_svc_off "$s" "hands out or takes in logs over the network"; done
+  fi
+  return 0
+}
+
+# --- CPX8-6: screen lock of XFCE, KDE and MATE; shared internet connections; updates put on hold ----------------
+ext8_as_operator() { # runs a command in the desktop session of the person who started this script
+  local id
+  id=$(id -u "${SUDO_USER:-root}" 2>/dev/null) || return 1
+  [ "$id" -ge 1000 ] 2>/dev/null && [ -S "/run/user/$id/bus" ] || return 1
+  timeout 10 runuser -u "$SUDO_USER" -- env "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$id/bus" "XDG_RUNTIME_DIR=/run/user/$id" "$@" >/dev/null 2>&1
+}
+
+ext8_desktops() {
+  echo -e "\n${CPX_CYAN}--- CPX8: screen lock, shared connections, held updates ---${N}"
+  local f h d k line
+  if command -v xfce4-session >/dev/null 2>&1; then
+    d=/etc/xdg/xfce4/xfconf/xfce-perchannel-xml; f="$d/xfce4-screensaver.xml"
+    if [ ! -f "$f" ] && mkdir -p "$d" 2>/dev/null; then
+      cat > "$f" <<'CPX8XFCE'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-screensaver" version="1.0">
+  <property name="saver" type="empty">
+    <property name="enabled" type="bool" value="true"/>
+    <property name="idle-activation" type="empty">
+      <property name="enabled" type="bool" value="true"/>
+      <property name="delay" type="int" value="5"/>
+    </property>
+  </property>
+  <property name="lock" type="empty">
+    <property name="enabled" type="bool" value="true"/>
+    <property name="saver-activation" type="empty">
+      <property name="enabled" type="bool" value="true"/>
+      <property name="delay" type="int" value="0"/>
+    </property>
+  </property>
+</channel>
+CPX8XFCE
+      chmod 644 "$f"; ext_change "desktop8" "$f" "created" "XFCE locks the screen after 5 minutes"
+    fi
+    while IFS= read -r h <&4; do
+      f="$h/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-screensaver.xml"
+      ext6_sed "$f" "desktop8" "XFCE screen lock on" ext7_xml_ok 's/(<property name="enabled" type="bool" value=")false"/\1true"/'
+    done 4< <(ext_homes)
+    if command -v xfconf-query >/dev/null 2>&1; then
+      for k in /saver/enabled /saver/idle-activation/enabled /lock/enabled /lock/saver-activation/enabled; do ext8_as_operator xfconf-query -c xfce4-screensaver -p "$k" -n -t bool -s true; done
+      ext8_as_operator xfconf-query -c xfce4-session -p /shutdown/LockScreen -n -t bool -s true
+    fi
+  fi
+  if command -v plasmashell >/dev/null 2>&1; then
+    f=/etc/xdg/kscreenlockerrc
+    [ -f "$f" ] || { : > "$f"; chmod 644 "$f"; }
+    ext_ini_set "$f" Daemon Autolock true desktop8
+    ext_ini_set "$f" Daemon Timeout 5 desktop8
+    ext_ini_set "$f" Daemon LockOnResume true desktop8
+    ext_ini_set "$f" Daemon LockGrace 5 desktop8
+    while IFS= read -r h <&4; do
+      f="$h/.config/kscreenlockerrc"
+      ext6_sed "$f" "desktop8" "KDE screen lock on" "" -e 's/^(Autolock|LockOnResume)=false/\1=true/' -e 's/^(Timeout=)([6-9]|[1-9][0-9]+)$/\15/'
+    done 4< <(ext_homes)
+  fi
+  if [ -d /etc/dconf/db/local.d ] && command -v dconf >/dev/null 2>&1 && [ ! -f /etc/dconf/db/local.d/99-cpx8-mate ] && ls /usr/share/glib-2.0/schemas 2>/dev/null | grep -q 'org[.]mate[.]session'; then
+    printf '[org/mate/session]\nidle-delay=5\n[org/mate/screensaver]\nlock-delay=0\n' > /etc/dconf/db/local.d/99-cpx8-mate
+    chmod 644 /etc/dconf/db/local.d/99-cpx8-mate
+    (umask 022; dconf update) >/dev/null 2>&1 && ext_change "desktop8" "/etc/dconf/db/local.d/99-cpx8-mate" "created" "MATE locks the screen after 5 minutes"
+  fi
+  # This computer as a router or hotspot for others
+  if ! ext6_wanted hotspot router; then
+    for f in /etc/NetworkManager/system-connections/*; do
+      [ -f "$f" ] && grep -Eq '^[[:space:]]*method[[:space:]]*=[[:space:]]*shared' "$f" 2>/dev/null || continue
+      line=$(sed -n 's/^[[:space:]]*id[[:space:]]*=[[:space:]]*//p' "$f" | head -n 1)
+      if ext_may_destroy; then
+        command -v nmcli >/dev/null 2>&1 && [ -n "$line" ] && timeout 15 nmcli connection down id "$line" >/dev/null 2>&1
+        ext_quarantine "$f" "shares the internet connection with others (hotspot)"
+        command -v nmcli >/dev/null 2>&1 && timeout 15 nmcli connection reload >/dev/null 2>&1
+      else ext_todo "network8" "The connection '$line' shares the internet with others ($f)"; fi
+    done
+  fi
+  if command -v flatpak >/dev/null 2>&1; then
+    while read -r line <&3; do
+      [[ "$line" =~ ^[A-Za-z0-9._/*-]+$ ]] && flatpak mask --system --remove "$line" >/dev/null 2>&1 && ext_change "apt8" "flatpak:$line" "updates are no longer blocked"
+    done 3< <(timeout 20 flatpak mask --system 2>/dev/null)
+  fi
+  return 0
+}
+
+# --- CPX8-7: the bundle package that brings kernel updates ------------------------------------------------------
+# Prints the bundle that is missing. Without it a kernel never gets newer, however often you update.
+ext8_kernel_meta() {
+  local rel base cand m r
+  rel=$(uname -r 2>/dev/null)
+  dpkg-query -W -f='${db:Status-Abbrev}\n' "linux-image-$rel" "linux-image-unsigned-$rel" 2>/dev/null | grep -q '^ii' || return 0
+  dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' 'linux-image-*' 'linux-generic*' 'linux-virtual*' 'linux-lowlatency*' 2>/dev/null | awk '$2 ~ /^ii/ {print $1}' | grep -Eqv '^linux-image-(unsigned-)?[0-9]' && return 0
+  m=""
+  case "$rel" in
+    *-cloud-amd64) m=linux-image-cloud-amd64 ;;
+    *-amd64|*-arm64) m="linux-image-${rel##*-}" ;;
+    *-generic)
+      base="${rel%-generic}"
+      r=$(. /etc/os-release 2>/dev/null; case "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}" in focal) echo 20.04 ;; jammy) echo 22.04 ;; noble) echo 24.04 ;; esac)
+      for m in linux-image-generic ${r:+"linux-image-generic-hwe-$r"} ""; do
+        [ -n "$m" ] || break
+        cand=$(apt-cache policy "$m" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')
+        [ -n "$cand" ] && [ "$cand" != "(none)" ] && dpkg --compare-versions "$cand" ge "$base" && break
+      done ;;
+  esac
+  [ -n "$m" ] || return 0
+  echo "$m"
+  # extra kernel drivers (VirtualBox, NVIDIA) are built from the headers of the new kernel
+  dpkg-query -W -f='${db:Status-Abbrev}\n' "linux-headers-$rel" 2>/dev/null | grep -q '^ii' && echo "${m/image/headers}"
+  return 0
+}
+
+# --- CPX8-8: package lists that refresh even when one source is broken ------------------------------------------
+ext8_apt_official() { [[ "$1" =~ ^https?://([a-z0-9-]+[.])*(ubuntu[.]com|debian[.]org|linuxmint[.]com)([/:]|$) ]] && [[ "$1" != *launchpad* ]]; }
+
+# The main archive is in the lists, so upgrades can work.
+ext8_apt_lists_ok() { apt-cache policy base-files 2>/dev/null | grep -Eq '[[:space:]](https?://|mirror[+:])'; }
+
+# Prints "URL SUITE" for every source that apt could not use for good (not for a slow server).
+ext8_apt_broken() {
+  sed -nE \
+    -e "s/^[EW]: The repository '([^ ']+) ([^ ']+) [^']*' (does not have|no longer has|is not signed).*/\1 \2/p" \
+    -e "s/^[EW]: GPG error: ([^ ]+) ([^ ]+) (In)?Release: .*/\1 \2/p" \
+    -e "s#^[EW]: Failed to fetch ([^ ]+)/dists/([^ ]+)/(In)?Release([.]gpg)? +(Could not resolve|Temporary failure resolving|40[34]).*#\1 \2#p" <<< "$1" | sort -u
+}
+
+ext8_apt_disable_source() { # URL SUITE: switches off this one source, 0 when a file changed
+  local url="${1%/}" suite="$2" f tmp rc=1
+  for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+    [ -f "$f" ] && [ ! -L "$f" ] && grep -Fq -- "$url" "$f" || continue
+    tmp=$(mktemp /tmp/cpx.XXXXXX 2>/dev/null) || return 1
+    case "$f" in
+      *.sources)
+        awk -v u="$url" -v s="$suite" '
+          function norm(x) { sub(/\/+$/, "", x); return x }
+          function has(line, w,   n, a, i) { n = split(line, a, /[ \t]+/); for (i = 2; i <= n; i++) if (a[i] != "" && norm(a[i]) == norm(w)) return 1; return 0 }
+          function count(line,   n, a, i, c) { n = split(line, a, /[ \t]+/); c = 0; for (i = 2; i <= n; i++) if (a[i] != "") c++; return c }
+          function drop(line, w,   n, a, i, out) { n = split(line, a, /[ \t]+/); out = a[1]; for (i = 2; i <= n; i++) if (a[i] != "" && norm(a[i]) != norm(w)) out = out " " a[i]; return out }
+          BEGIN { RS = ""; ORS = "\n\n" }
+          {
+            n = split($0, l, "\n"); iu = 0; su = 0
+            for (i = 1; i <= n; i++) { if (tolower(l[i]) ~ /^uris:[ \t]/) iu = i; if (tolower(l[i]) ~ /^suites:[ \t]/) su = i }
+            off = 0
+            if (iu && su && has(l[iu], u) && has(l[su], s)) {
+              if (count(l[iu]) > 1) l[iu] = drop(l[iu], u)
+              else if (count(l[su]) > 1) l[su] = drop(l[su], s)
+              else off = 1
+            }
+            out = off ? "Enabled: no" : ""
+            for (i = 1; i <= n; i++) { if (off && tolower(l[i]) ~ /^enabled:/) continue; out = out (out == "" ? "" : "\n") l[i] }
+            print out
+          }' "$f" > "$tmp" ;;
+      *)
+        awk -v u="$url" -v s="$suite" '
+          function norm(x) { sub(/\/+$/, "", x); return x }
+          /^[ \t]*deb/ { hu = 0; hs = 0; for (i = 2; i <= NF; i++) { if (norm($i) == u) hu = 1; else if (hu && norm($i) == norm(s)) hs = 1 }
+            if (hu && hs) { print "# CPX-disabled (this source does not work): " $0; next } }
+          { print }' "$f" > "$tmp" ;;
+    esac
+    if [ -s "$tmp" ] && ! diff -qB "$tmp" "$f" >/dev/null 2>&1; then
+      ext_backup "$f"
+      cat "$tmp" > "$f"
+      ext_change "apt8" "$f" "switched off a source that does not work" "$url $suite - it stopped all updates"
+      rc=0
+    fi
+    rm -f "$tmp"
+  done
+  return $rc
+}
+
+# A release that is no longer supported moves to another server.
+ext8_apt_old_release() {
+  local cn id base f n=0
+  cn=$(. /etc/os-release 2>/dev/null; echo "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}")
+  [[ "$cn" =~ ^[a-z]+$ ]] || return 1
+  id=$(. /etc/os-release 2>/dev/null; echo "${ID:-}"); [ -n "$(. /etc/os-release 2>/dev/null; echo "${UBUNTU_CODENAME:-}")" ] && id=ubuntu
+  case "$id" in
+    ubuntu) base=http://old-releases.ubuntu.com/ubuntu ;;
+    debian) base=http://archive.debian.org/debian ;;
+    *) return 1 ;;
+  esac
+  if command -v wget >/dev/null 2>&1; then wget -q --spider -T 10 -t 2 "$base/dists/$cn/Release" >/dev/null 2>&1 || return 1
+  elif command -v curl >/dev/null 2>&1; then curl -sfI -m 20 "$base/dists/$cn/Release" >/dev/null 2>&1 || return 1
+  else return 1; fi
+  for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+    if [ "$id" = ubuntu ]; then ext6_sed "$f" "apt8" "uses the server for old Ubuntu releases" "" 's#https?://([a-z0-9-]+[.])*(archive|security)[.]ubuntu[.]com/ubuntu/?#http://old-releases.ubuntu.com/ubuntu/#g' && n=1
+    else ext6_sed "$f" "apt8" "uses the server for old Debian releases" "" -e 's#https?://(security|deb)[.]debian[.]org/debian-security/?#http://archive.debian.org/debian-security/#g' -e 's#https?://([a-z0-9-]+[.])*debian[.]org/debian(/|[[:space:]]|$)#http://archive.debian.org/debian\2#g' && n=1; fi
+  done
+  [ "$n" -eq 1 ] || return 1
+  # the files on that server are older than their own expiry date
+  printf 'Acquire::Check-Valid-Until "false";\n' > /etc/apt/apt.conf.d/99old-release.cpx.conf && chmod 644 /etc/apt/apt.conf.d/99old-release.cpx.conf
+  return 0
+}
+
+ext8_google_key() { # Google changes its signing key now and then; an old image does not know the new one
+  local k tmp
+  k=/etc/apt/trusted.gpg.d/cpx-google.asc
+  [ -s "$k" ] && return 1
+  tmp=$(mktemp /tmp/cpx.XXXXXX 2>/dev/null) || return 1
+  { wget -q -T 15 -t 2 -O "$tmp" https://dl.google.com/linux/linux_signing_key.pub || curl -sf -m 30 -o "$tmp" https://dl.google.com/linux/linux_signing_key.pub; } >/dev/null 2>&1
+  if grep -q '^-----BEGIN PGP PUBLIC KEY BLOCK' "$tmp" 2>/dev/null; then cat "$tmp" > "$k"; chmod 644 "$k"; rm -f "$tmp"; ext_change "apt8" "$k" "current Google signing key" "Chrome updates work again"; return 0; fi
+  rm -f "$tmp"
+  return 1
+}
+
+# ext8_apt_refresh [early]: refreshes the package lists. 0 = upgrades can go ahead. 'early' never rebuilds the sources.
+ext8_apt_refresh() {
+  local out="" rc try url suite changed net="no" moved="no" dates="no"
+  local -a opt=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Acquire::AllowReleaseInfoChange=true)
+  for try in 1 2 3 4 5 6 7 8; do
+    out=$(LC_ALL=C apt-get update "${opt[@]}" 2>&1); rc=$?
+    printf '%s\n' "$out" >> "${LOG:-/dev/null}"
+    grep -Eq '^(Hit|Get):[0-9]+ ' <<< "$out" && net="yes"
+    if [ "$rc" -eq 0 ] && ! grep -Eq '^(E: |W: (Failed to fetch|GPG error|Some index files))' <<< "$out"; then return 0; fi
+    if grep -Eq 'Could not get lock|Unable to lock' <<< "$out"; then echo "    Waiting for another update program to finish..."; sleep 10; continue; fi
+    changed="no"
+    if [ "$dates" = "no" ] && grep -Eq 'is not valid yet|is expired' <<< "$out"; then
+      dates="yes"; changed="yes"
+      opt+=(-o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false)
+      command -v timedatectl >/dev/null 2>&1 && timeout 10 timedatectl set-ntp true >/dev/null 2>&1
+      ext_note "apt8" "The clock of this VM is wrong, so apt refused the package lists - refreshed without the date check"
+    fi
+    if [ "$net" = "yes" ]; then
+      while read -r url suite <&3; do
+        [ -n "$url" ] && [ -n "$suite" ] || continue
+        case "$url" in *//dl.google.com/*) ext8_google_key && { changed="yes"; continue; } ;; esac
+        if ext8_apt_official "$url"; then
+          case "$suite" in *-backports|*-backports-sloppy|*-proposed|*-proposed-updates) ;; *) continue ;; esac
+        fi
+        ext8_apt_disable_source "$url" "$suite" && changed="yes"
+      done 3< <(ext8_apt_broken "$out")
+    fi
+    if [ "$changed" = "no" ] && [ "$moved" = "no" ] && [ "${1:-}" != "early" ] && grep -Eq "^[EW]: The repository 'https?://[^ ']*(ubuntu[.]com|debian[.]org)/[^']*' (does not have|no longer has)" <<< "$out"; then
+      moved="yes"; ext8_apt_old_release && changed="yes"
+    fi
+    if [ "$changed" = "no" ]; then [ "$try" -ge 2 ] && break; sleep 5; fi
+  done
+  if [ "$net" = "yes" ] && ext8_apt_lists_ok; then
+    ext_todo "apt8" "Some package sources gave errors, the updates went ahead with the others: $(grep -E '^[EW]: ' <<< "$out" | head -n 2 | tr '\n' ' ' | cut -c1-300)"
+    return 0
+  fi
+  # early in the run other steps (hosts file, DNS) may still have to repair the network first
+  [ "${1:-}" = "early" ] && return 1
+  if getent hosts archive.ubuntu.com >/dev/null 2>&1 || getent hosts deb.debian.org >/dev/null 2>&1 || getent hosts packages.linuxmint.com >/dev/null 2>&1; then
+    if declare -F repair_debian_official_sources >/dev/null; then repair_debian_official_sources && return 0; else repair_mint_official_sources && return 0; fi
+    ext8_apt_lists_ok && return 0
+    ext_todo "apt8" "The package lists cannot be refreshed, so nothing could be updated: $(grep -E '^[EW]: ' <<< "$out" | head -n 2 | tr '\n' ' ' | cut -c1-300)"
+  else
+    ext_todo "apt8" "No internet: nothing could be updated. Check the network, then run this script again"
+  fi
+  return 1
+}
+sec_ext8_aggressive() {
+  local step
+  [ "${SELF_TEST:-no}" = "yes" ] && return 0
+  [ "${AUDIT_ONLY:-no}" = "yes" ] && return 0
+  [ "${CPX_RAN:-no}" = "yes" ] || return 0
+  echo -e "\n${Y}=== Extension Pack v8 (CPX8): games, hidden media, files that root runs, more servers and desktops ===${N}"
+  for step in ext8_games ext8_media ext8_root_run ext8_accounts ext8_servers ext8_desktops; do
+    "$step" || ext_fail "$step" "CPX8 step reported an error"
+  done
+  CPX8_RAN="yes"
+  log "[CPX8] finished (totals: $CPX_CHANGES changes, $CPX_TODOS to check, $CPX_FAILS failures)"
+  return 0
+}
+
+sec_ext8_health() {
+  local out="" f h p="$CPX_HC_PASS" q="$CPX_HC_FAIL"
+  [ "$CPX8_RAN" = "yes" ] || return 0
+  echo -e "\n${CPX_CYAN}=== Extension Pack v8 (CPX8) read-back verification ===${N}"
+  if ! ext6_wanted games gaming; then
+    while IFS=$'\t' read -r f h <&3; do
+      [[ "$f" =~ $CPX8_GAME_KEEP_RE ]] || ext6_wanted "$f" || out="$out $f"
+    done 3< <(dpkg-query -W -f='${Package}\t${Section}\t${db:Status-Abbrev}\n' 2>/dev/null | awk -F'\t' '$3 ~ /^ii/ && $2 ~ /(^|\/)games$/ {print $1 "\t" $2}')
+    if [ -z "$out" ]; then ext_hc "No game packages installed" PASS; else ext_hc "No game packages installed" FAIL "$out"; fi
+  fi
+  out=""
+  ext8_collect_rootrun
+  for f in "${!CPX8_ROOTRUN[@]}"; do ext8_loose "$(readlink -f -- "$f" 2>/dev/null)" && out="$out $f"; done
+  if [ -z "$out" ]; then ext_hc "Normal users cannot change files that root runs" PASS; else ext_hc "Normal users cannot change files that root runs" FAIL "$out"; fi
+  h=$(hostname 2>/dev/null)
+  if grep -Eiq "^[^#]*[[:space:]]${h//./[.]}([[:space:]]|\$)" /etc/hosts 2>/dev/null; then ext_hc "The computer knows its own name" PASS; else ext_hc "The computer knows its own name" FAIL "$h is missing in /etc/hosts"; fi
+  echo "  CPX8 Verification: $((CPX_HC_PASS - p)) passed, $((CPX_HC_FAIL - q)) failed"
+  return 0
+}
 # ===================== END OF EXTENSION PACK (CPX) =====================
 
 # ===================== EXTENSION PACK V2 (CPX2) - ADDITIVE DEEP HARDENING =====================
@@ -15072,6 +15732,7 @@ sec_ext4_aggressive
 sec_ext5_aggressive
 sec_ext6_aggressive
 sec_ext7_aggressive
+sec_ext8_aggressive
 sec_upgrade
 sec_browser_and_audit
 sec_final_sweep
@@ -15083,6 +15744,7 @@ sec_ext3_health
 sec_ext4_health
 sec_ext5_health
 sec_ext6_health
+sec_ext8_health
 sec_ext7_health
 ext_start_background_upgrade
 

@@ -3379,40 +3379,122 @@ if (Confirm-Prompt "Configure automatic Windows Updates, Browser Policies (Edge/
     if (-not $SkipWindowsUpdateInstall) {
         $wuScript = 'C:\CP-Notes\wu-install.ps1'
         $wuBody = @'
+# Installs every Windows update, and updates for other Microsoft programs. Started by the hardening script.
+# After a restart, run it again: powershell -ExecutionPolicy Bypass -File C:\CP-Notes\wu-install.ps1
 $ErrorActionPreference = 'Continue'
 $log = 'C:\CP-Notes\wu-install.log'
 try { [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch {}
-function Test-Room($gb) { $f = 99; try { $f = (New-Object System.IO.DriveInfo 'C').AvailableFreeSpace / 1GB } catch {}; if ($f -lt $gb) { L ('Stopped: only {0:n1} GB free on drive C. Free some space, then use Settings > Windows Update.' -f $f); exit 0 } }
 function L($m) { "$((Get-Date).ToString('s')) $m" | Out-File -FilePath $log -Append -Encoding ASCII }
-try {
-    $session = New-Object -ComObject Microsoft.Update.Session
-    $searcher = $session.CreateUpdateSearcher()
-    L 'Searching for updates...'
-    $found = $searcher.Search("IsInstalled=0 and Type='Software' and IsHidden=0")
-    L ("Found {0} update(s)" -f $found.Updates.Count)
-    if ($found.Updates.Count -eq 0) { L 'Nothing to install.'; exit 0 }
-    $toDownload = New-Object -ComObject Microsoft.Update.UpdateColl
-    foreach ($u in $found.Updates) {
-        if (-not $u.EulaAccepted) { $u.AcceptEula() }
-        [void]$toDownload.Add($u)
-        L ("Queued: {0}" -f $u.Title)
+function Test-Room($gb) { $f = 99; try { $f = (New-Object System.IO.DriveInfo 'C').AvailableFreeSpace / 1GB } catch {}; if ($f -lt $gb) { L ('Stopped: only {0:n1} GB free on drive C. Free some space, then use Settings > Windows Update.' -f $f); L 'CP_WINDOWS_UPDATES_REVIEW'; exit 0 } }
+function New-List($items) { $c = New-Object -ComObject Microsoft.Update.UpdateColl; foreach ($i in $items) { [void]$c.Add($i) }; return , $c }
+function Get-SkipReason($u) {
+    # A new Windows version takes an hour and restarts several times; a preview is a test version.
+    if (@($u.Categories | Where-Object { $_.CategoryID -eq '3689bdc8-b205-4af4-8d4d-a63924c5e9d5' }).Count -gt 0 -or $u.Title -match '(?i)^(Feature update to|Upgrade to) Windows|^Windows 1\d, version ') { return 'a new Windows version' }
+    if ($u.Title -match '(?i)\bPreview\b') { return 'a preview version' }
+    try { if ($u.InstallationBehavior.CanRequestUserInput) { return 'it asks questions while installing' } } catch {}
+    return ''
+}
+$session = $null
+$mu = '7971f918-a847-4430-9279-4a52d1efe18d'; $haveMu = $false
+function Connect-Update {
+    # The Microsoft Update service also covers .NET, Office, SQL Server, Visual C++ and other Microsoft programs.
+    try { $sm = New-Object -ComObject Microsoft.Update.ServiceManager; [void]$sm.AddService2($mu, 7, ''); $script:haveMu = $true } catch { L "Only Windows itself can be searched: $($_.Exception.Message)" }
+    $script:session = New-Object -ComObject Microsoft.Update.Session
+}
+function Find-Update {
+    # Returns the updates that are not installed. Repairs the update service when it does not answer.
+    for ($try = 1; $try -le 5; $try++) {
+        try {
+            if (-not $script:session) { Connect-Update }
+            $s = $script:session.CreateUpdateSearcher()
+            if ($script:haveMu -and $try -le 2) { $s.ServerSelection = 3; $s.ServiceID = $mu } elseif ($try -eq 3) { $s.ServerSelection = 2 }
+            $r = $s.Search("IsInstalled=0 and Type='Software'")
+            return , @($r.Updates | ForEach-Object { $_ })
+        } catch {
+            $why = $_.Exception.Message
+            L "Search $try failed: $why"
+            $script:session = $null
+            if ($try -eq 2 -or $try -eq 4) {
+                Stop-Service -Name wuauserv, bits -Force -ErrorAction SilentlyContinue
+                if ($try -eq 4 -and $why -notmatch '(?i)80072E|8024402C|80240438|80072F') {
+                    # A damaged download folder is the usual cause. Windows builds a new one.
+                    try { Rename-Item -LiteralPath "$env:SystemRoot\SoftwareDistribution" -NewName ('SoftwareDistribution.old' + (Get-Date -Format 'HHmmss')) -ErrorAction Stop; L 'Windows builds its download folder anew' } catch { L "The download folder is in use: $($_.Exception.Message)" }
+                }
+                foreach ($n in 'bits', 'wuauserv') { Set-Service -Name $n -StartupType Manual -ErrorAction SilentlyContinue; Start-Service -Name $n -ErrorAction SilentlyContinue }
+            }
+            Start-Sleep -Seconds 20
+        }
     }
-    $dl = $session.CreateUpdateDownloader()
-    $dl.Updates = $toDownload
-    Test-Room 3
-    L 'Downloading...'
-    [void]$dl.Download()
-    $toInstall = New-Object -ComObject Microsoft.Update.UpdateColl
-    foreach ($u in $found.Updates) { if ($u.IsDownloaded) { [void]$toInstall.Add($u) } }
-    L ("Installing {0} downloaded update(s)..." -f $toInstall.Count)
-    if ($toInstall.Count -gt 0) {
+    return $null
+}
+$tries = @{}; $bad = @{}; $good = 0; $restart = $false; $corrupt = $false
+function Install-Set($set) {
+    # Downloads and installs a set of updates. When the whole set fails, each update gets its own try.
+    if ($set.Count -eq 0) { return }
+    try {
+        Test-Room 3
+        $dl = $script:session.CreateUpdateDownloader(); $dl.Updates = New-List $set
+        L ('Downloading {0} update(s)...' -f $set.Count)
+        [void]$dl.Download()
+        $ready = @($set | Where-Object { $_.IsDownloaded })
+        foreach ($u in @($set | Where-Object { -not $_.IsDownloaded })) { $script:bad[$u.Title] = 'could not be downloaded' }
+        if ($ready.Count -eq 0) { return }
         Test-Room 2
-        $inst = $session.CreateUpdateInstaller()
-        $inst.Updates = $toInstall
+        $inst = $script:session.CreateUpdateInstaller(); $inst.Updates = New-List $ready
+        for ($w = 0; $w -lt 20 -and $inst.IsBusy; $w++) { L 'Another installation is running, waiting...'; Start-Sleep -Seconds 60 }
+        L ('Installing {0} update(s)...' -f $ready.Count)
         $res = $inst.Install()
-        L ("Install finished. ResultCode={0} RebootRequired={1}" -f $res.ResultCode, $res.RebootRequired)
+        for ($i = 0; $i -lt $ready.Count; $i++) {
+            $ur = $res.GetUpdateResult($i)
+            if ($ur.ResultCode -in 2, 3) { $script:good++; $script:bad.Remove($ready[$i].Title); L "Installed: $($ready[$i].Title)" }
+            else {
+                $hr = '0x{0:X8}' -f $ur.HResult
+                $script:bad[$ready[$i].Title] = "error $hr"
+                L "NOT installed ($hr): $($ready[$i].Title)"
+                if ($hr -in '0x80073712', '0x800F081F', '0x800F0831', '0x800736CC') { $script:corrupt = $true }
+            }
+        }
+        if ($res.RebootRequired) { $script:restart = $true }
+    } catch {
+        L "Error: $($_.Exception.Message)"
+        if ($set.Count -gt 1) { foreach ($u in $set) { if (-not $script:restart) { Install-Set @($u) } } }
+        else { $script:bad[$set[0].Title] = $_.Exception.Message }
     }
-} catch { L ("ERROR: {0}" -f $_.Exception.Message) }
+}
+$searched = $false
+for ($pass = 1; $pass -le 4 -and -not $restart; $pass++) {
+    L "Searching for updates (round $pass)..."
+    $found = Find-Update
+    if ($null -eq $found) { L 'The update service does not answer. Check the internet connection, then use Settings > Windows Update.'; break }
+    $searched = $true
+    $todo = @()
+    foreach ($u in $found) {
+        $why = Get-SkipReason $u
+        if ($why) { if ($pass -eq 1) { L "Left out ($why): $($u.Title)" }; continue }
+        if ($tries[$u.Title] -ge 2) { continue }
+        $tries[$u.Title] = 1 + [int]$tries[$u.Title]
+        if ($u.IsHidden) { try { $u.IsHidden = $false; L "Was hidden, shown again: $($u.Title)" } catch {} }
+        try { if (-not $u.EulaAccepted) { $u.AcceptEula() } } catch {}
+        L "Queued: $($u.Title)"
+        $todo += $u
+    }
+    if ($todo.Count -eq 0) { L 'Nothing more to install.'; break }
+    # Some updates (for the update service itself) must be installed alone, and first.
+    $alone = @($todo | Where-Object { $_.InstallationBehavior.Impact -eq 2 })
+    foreach ($u in $alone) { if (-not $restart) { Install-Set @($u) } }
+    if (-not $restart) { Install-Set @($todo | Where-Object { $_.InstallationBehavior.Impact -ne 2 }) }
+    if ($corrupt -and -not $restart) {
+        $corrupt = $false
+        L 'Windows files are damaged, repairing them (this can take 15 minutes)...'
+        & "$env:SystemRoot\System32\dism.exe" /Online /Cleanup-Image /RestoreHealth /NoRestart | Out-Null
+        L "Repair finished with code $LASTEXITCODE"
+    }
+}
+L ('Result: {0} installed, {1} not installed' -f $good, $bad.Count)
+foreach ($t in $bad.Keys) { L "  still missing ($($bad[$t])): $t" }
+if ($restart) { L 'Restart the VM when it is safe (check your score first). Then run C:\CP-Notes\wu-install.ps1 once more: some updates only appear after a restart.'; L 'CP_WINDOWS_UPDATES_RESTART_NEEDED' }
+elseif ($searched -and $bad.Count -eq 0) { L 'CP_WINDOWS_UPDATES_DONE' }
+else { L 'CP_WINDOWS_UPDATES_REVIEW' }
 '@
         try {
             Set-Content -Path $wuScript -Value $wuBody -Encoding ASCII -Force -ErrorAction Stop
@@ -4339,11 +4421,17 @@ function Disable-CpxService([string]$Name, [string]$Why) {
         if ($dep -and (Test-CpxKeep $dep.Name)) { Info "EXT: kept $Name because required service $($dep.Name) depends on it"; return }
     }
     $before = "$($svc.StartType)/$($svc.Status)"
-    if ("$($svc.StartType)" -eq 'Disabled' -and "$($svc.Status)" -eq 'Stopped') { return }
+    if ("$($svc.Status)" -eq 'Stopped' -and ("$($svc.StartType)" -eq 'Disabled' -or "$(Get-CpxRegValue "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" 'Start')" -eq '4')) { return }
     try { Set-Service -Name $Name -StartupType Disabled -ErrorAction Stop }
     catch { & sc.exe config "$Name" start= disabled 2>&1 | Out-Null }
     if ("$($svc.Status)" -ne 'Stopped') { Stop-Service -Name $Name -Force -NoWait -ErrorAction SilentlyContinue }
     $after = Get-Service -Name $Name -ErrorAction SilentlyContinue
+    if ($after -and "$($after.StartType)" -ne 'Disabled') {
+        # Its permissions were changed so that nobody can configure it: write the start type itself
+        Set-CpxReg "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" 'Start' 4 -Area 'Services' -NoVerify -Quiet
+        $after = Get-Service -Name $Name -ErrorAction SilentlyContinue
+        if ("$(Get-CpxRegValue "HKLM:\SYSTEM\CurrentControlSet\Services\$Name" 'Start')" -eq '4') { Add-CpxChange 'Services' "Disabled $Name in the registry, it is off after the next restart ($Why)" $before 'Disabled'; return }
+    }
     $afterText = if ($after) { "$($after.StartType)" } else { 'unknown' }
     Add-CpxChange 'Services' "Disabled $Name ($Why)" $before $afterText
 }
@@ -4750,6 +4838,207 @@ function Get-CpxHostsPlan([string[]]$Lines) {
         $kept.Add("$hl")
     }
     return [pscustomobject]@{ Kept = $kept.ToArray(); Removed = $removed; Other = $other }
+}
+
+# ---------------------------------------------------------------------
+# Update every program on this computer, after everything else is done
+# ---------------------------------------------------------------------
+function Repair-CpxUpdatePolicy {
+    # Settings and services that keep Chrome, Edge, Firefox, Office, Adobe and the Store from updating
+    foreach ($uk in @('HKLM:\SOFTWARE\Policies\Google\Update', 'HKLM:\SOFTWARE\WOW6432Node\Policies\Google\Update', 'HKLM:\SOFTWARE\Policies\Microsoft\EdgeUpdate', 'HKLM:\SOFTWARE\WOW6432Node\Policies\Microsoft\EdgeUpdate', 'HKLM:\SOFTWARE\Policies\BraveSoftware\Update')) {
+        $names = @()
+        $k = Open-CpxRegKey $uk $false
+        if ($k) { try { $names = @($k.GetValueNames()) } finally { $k.Close() } }
+        foreach ($vn in $names) {
+            $v = "$(Get-CpxRegValue $uk $vn)"
+            # Update* : 0 = never, 2 = only by hand; a check period of 0 = never
+            if (($vn -match '^Update(Default|\{)' -and $v -in @('0', '2')) -or ($vn -eq 'AutoUpdateCheckPeriodMinutes' -and ($v -eq '0' -or [int64]("0$v" -replace '\D', '') -gt 1440)) -or ($vn -eq 'DisableAutoUpdateChecksCheckboxValue' -and $v -eq '1') -or $vn -match '^(TargetVersionPrefix|UpdatesSuppressed)') {
+                Remove-CpxRegValue $uk $vn 'Updates'
+            }
+        }
+    }
+    $ff = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox'
+    if ("$(Get-CpxRegValue $ff 'DisableAppUpdate')" -eq '1') { Set-CpxReg $ff 'DisableAppUpdate' 0 -Area 'Updates' }
+    if ("$(Get-CpxRegValue $ff 'ManualAppUpdateOnly')" -eq '1') { Set-CpxReg $ff 'ManualAppUpdateOnly' 0 -Area 'Updates' }
+    foreach ($ov in @('16.0', '15.0')) {
+        $ok = "HKLM:\SOFTWARE\Policies\Microsoft\office\$ov\common\officeupdate"
+        if ("$(Get-CpxRegValue $ok 'enableautomaticupdates')" -eq '0') { Set-CpxReg $ok 'enableautomaticupdates' 1 -Area 'Updates' }
+    }
+    $cc = 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration'
+    if ("$(Get-CpxRegValue $cc 'UpdatesEnabled')" -ieq 'False') { Set-CpxReg $cc 'UpdatesEnabled' 'True' 'String' -Area 'Updates' }
+    foreach ($sn in @('gupdate', 'gupdatem', 'edgeupdate', 'edgeupdatem', 'MozillaMaintenance', 'AdobeARMservice', 'brave', 'bravem', 'InstallService', 'DoSvc', 'ClickToRunSvc')) {
+        $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$sn"
+        if ("$(Get-CpxRegValue $key 'Start')" -ne '4') { continue }
+        $mode = if ($sn -in @('gupdate', 'edgeupdate', 'AdobeARMservice', 'DoSvc', 'ClickToRunSvc')) { 'Automatic' } else { 'Manual' }
+        try { Set-Service -Name $sn -StartupType $mode -ErrorAction Stop; Add-CpxChange 'Updates' "Update service $sn works again" 'Disabled' $mode } catch {}
+    }
+}
+
+function Start-CpxUpdateAll {
+    if (-not $script:CpxRan -or (Get-CpxVar 'SkipAppUpdates' $false) -or (Get-CpxVar 'DoAppUpdates' $true) -eq $false) { return }
+    try { Repair-CpxUpdatePolicy } catch { Warn "EXT update policies: $($_.Exception.Message)" }
+    $file = 'C:\CP-Notes\app-updates-all.ps1'
+    $body = @'
+# Updates every program on this computer that does not come through Windows Update. Started by the hardening script.
+# Run it again any time: powershell -ExecutionPolicy Bypass -File C:\CP-Notes\app-updates-all.ps1
+$ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'
+$log = 'C:\CP-Notes\app-updates-all.log'
+try { [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch {}
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch {}
+$script:Review = 0
+$script:Tmp = Join-Path $env:TEMP ('cpupd' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Path $script:Tmp -Force | Out-Null
+function L($m) { "$((Get-Date).ToString('s')) $m" | Out-File -FilePath $log -Append -Encoding ASCII }
+function Invoke-Tool([string]$What, [string]$Exe, [string]$Arguments, [int]$Minutes) {
+    # Runs a program, copies its messages to the log and returns its exit code.
+    L "--- $What"
+    $o = Join-Path $script:Tmp ([guid]::NewGuid().ToString('N') + '.txt')
+    try { $p = Start-Process -FilePath $Exe -ArgumentList $Arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $o -ErrorAction Stop; $null = $p.Handle } catch { L "Could not start: $($_.Exception.Message)"; return 9999 }
+    if (-not $p.WaitForExit($Minutes * 60000)) { L "Still busy after $Minutes minutes, going on without waiting"; return 9998 }
+    [void]$p.WaitForExit()
+    $lines = @(Get-Content -LiteralPath $o -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { ("$_" -split "`r")[-1] -replace '[^\x20-\x7e]', '' } | Where-Object { $_ -match '[A-Za-z0-9]{2}' -and $_ -notmatch '^\s*[\d.]+ [KMG]B' })
+    foreach ($ln in @($lines | Select-Object -First 150)) { L "    $($ln.TrimEnd())" }
+    return $p.ExitCode
+}
+function Get-Installed {
+    @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -and -not $_.SystemComponent -and -not $_.ParentKeyName })
+}
+L 'CP_ALL_APPS_STARTED'
+
+# 1. The quick browser updates may still be running
+$quick = 'C:\CP-Notes\app-updates.log'
+for ($i = 0; $i -lt 60; $i++) {
+    $q = @(Get-Content -LiteralPath $quick -ErrorAction SilentlyContinue | Where-Object { $_ -match '^CP_APP_UPDATES_' } | Select-Object -Last 1)
+    if ($q.Count -eq 0 -or $q[0] -notmatch 'STARTED') { break }
+    if ($i -eq 0) { L 'Waiting for the browser updates that are already running...' }
+    Start-Sleep -Seconds 20
+}
+
+# 2. winget (part of Windows 10/11 and Server 2025)
+$winget = Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+if (-not $winget) {
+    try { Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop; Start-Sleep -Seconds 5 } catch {}
+    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+}
+if (-not $winget) {
+    $winget = @(Get-Item "$env:ProgramFiles\WindowsApps\Microsoft.DesktopAppInstaller_*_*__8wekyb3d8bbwe\winget.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 -ExpandProperty FullName)[0]
+}
+$managed = $false
+if ($winget) {
+    $okCodes = @(0, -1978335189, -1978335188)
+    if ((Invoke-Tool 'winget: refreshing its list of programs' $winget 'source update --disable-interactivity' 5) -ne 0) { [void](Invoke-Tool 'winget: resetting its sources' $winget 'source reset --force --disable-interactivity' 5) }
+    [void](Invoke-Tool 'winget: programs that were held back may update again' $winget 'pin reset --force --disable-interactivity' 2)
+    $full = 'upgrade --all --include-unknown --silent --disable-interactivity --accept-package-agreements --accept-source-agreements'
+    $rc = Invoke-Tool 'winget: updating every program' $winget $full 60
+    if ($rc -eq -1978335230) { $rc = Invoke-Tool 'winget (older version): updating every program' $winget 'upgrade --all --silent --accept-package-agreements --accept-source-agreements' 60 }
+    elseif ($rc -notin $okCodes -and $rc -ne 9998) { L "winget ended with code $rc, second try"; $rc = Invoke-Tool 'winget: second round' $winget $full 40 }
+    if ($rc -in $okCodes) { $managed = $true } else { L "winget could not update every program (code $rc)"; if ($rc -lt 9998) { $managed = $true }; $script:Review++ }
+}
+
+# 3. Chocolatey
+$choco = Get-Command choco.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+if (-not $choco -and (Test-Path -LiteralPath "$env:ProgramData\chocolatey\bin\choco.exe")) { $choco = "$env:ProgramData\chocolatey\bin\choco.exe" }
+if ($choco) {
+    foreach ($pin in @(& $choco pin list -r 2>$null)) { $pn = ("$pin" -split '\|')[0]; if ($pn -match '^[\w.-]+$') { & $choco pin remove "-n=$pn" 2>$null | Out-Null; L "Chocolatey: $pn may update again" } }
+    $rc = Invoke-Tool 'Chocolatey: updating every program' $choco 'upgrade all -y --no-progress' 60
+    if ($rc -notin 0, 1641, 3010) { L "Chocolatey ended with code $rc"; $script:Review++ }
+}
+
+# 4. Apps from the Microsoft Store
+try {
+    $am = Get-CimInstance -Namespace 'root\cimv2\mdm\dmmap' -ClassName 'MDM_EnterpriseModernAppManagement_AppManagement01' -ErrorAction Stop
+    if ($am) { $am | Invoke-CimMethod -MethodName UpdateScanMethod -ErrorAction Stop | Out-Null; L 'Microsoft Store: updates of all apps started' }
+} catch { L 'Microsoft Store: not available here' }
+
+# 5. Microsoft Office
+$c2r = "$env:CommonProgramFiles\Microsoft Shared\ClickToRun\OfficeC2RClient.exe"
+if (Test-Path -LiteralPath $c2r) {
+    try { Start-Process -FilePath $c2r -ArgumentList '/update user displaylevel=false forceappshutdown=false' -WindowStyle Hidden -ErrorAction Stop; L 'Microsoft Office: update started' } catch { L "Microsoft Office: $($_.Exception.Message)"; $script:Review++ }
+}
+
+# 6. Programs with their own updater (Chrome, Edge, Brave, Adobe): start it now, but only the genuine, signed one
+foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -match '^(GoogleUpdate|GoogleUpdater|MicrosoftEdgeUpdate|BraveSoftwareUpdate|Adobe Acrobat Update|Opera scheduled Autoupdate)' })) {
+    $exe = [Environment]::ExpandEnvironmentVariables(("$(@($t.Actions)[0].Execute)" -replace '"', ''))
+    if (-not $exe -or -not ($exe.StartsWith("$env:ProgramFiles\", 'OrdinalIgnoreCase') -or $exe.StartsWith("${env:ProgramFiles(x86)}\", 'OrdinalIgnoreCase')) -or -not (Test-Path -LiteralPath $exe)) { continue }
+    if ("$((Get-AuthenticodeSignature -LiteralPath $exe).Status)" -ne 'Valid') { continue }
+    try { if ("$($t.State)" -eq 'Disabled') { $t | Enable-ScheduledTask -ErrorAction Stop | Out-Null }; $t | Start-ScheduledTask -ErrorAction Stop; L "Started the updater '$($t.TaskName)'" } catch {}
+}
+
+# 7. No winget and no Chocolatey (Server 2016-2022): fetch the current installer of the programs that are installed,
+#    from the maker's own server, and run it only when the maker's signature is valid.
+function Get-Label($a) { if ("$($a.DisplayVersion)" -and "$($a.DisplayName)".Contains("$($a.DisplayVersion)")) { "$($a.DisplayName)" } else { "$($a.DisplayName) $($a.DisplayVersion)" } }
+function Get-Page([string]$Url) { try { return "$((Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop).Content)" } catch { return '' } }
+function Get-GitHubFile([string]$Repo, [string]$Rx) {
+    try { return "$(@((Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop).assets | Where-Object { $_.name -match $Rx } | Select-Object -First 1 -ExpandProperty browser_download_url)[0])" } catch { return '' }
+}
+function Get-Newest([string]$Page, [string]$Rx) { @([regex]::Matches($Page, $Rx) | ForEach-Object { $_.Groups[1].Value } | Sort-Object { try { [version]$_ } catch { [version]'0.0' } } | Select-Object -Last 1)[0] }
+function Get-Mozilla([string]$Product, $App) {
+    $lang = if ($App.DisplayName -match '\((?:x64|x86|ARM64|AArch64)\s+([a-zA-Z-]+)\)') { $Matches[1] } else { 'en-US' }
+    if ($Product -eq 'firefox' -and $App.DisplayName -match 'ESR') { $Product = 'firefox-esr' }
+    $os = if ("$($App.InstallLocation)" -match '\(x86\)' -or -not [Environment]::Is64BitOperatingSystem) { 'win' } else { 'win64' }
+    return "https://download.mozilla.org/?product=$Product-latest-ssl&os=$os&lang=$lang"
+}
+$direct = @(
+    @{ Rx = '^Mozilla Firefox'; By = 'Mozilla Corporation'; Args = '/S'; Ext = 'exe'; Url = { param($a) Get-Mozilla 'firefox' $a } }
+    @{ Rx = '^Mozilla Thunderbird'; By = 'Mozilla Corporation'; Args = '/S'; Ext = 'exe'; Url = { param($a) Get-Mozilla 'thunderbird' $a } }
+    @{ Rx = '^Google Chrome$'; By = 'Google LLC'; Args = ''; Ext = 'msi'; Url = { param($a) if ("$($a.InstallLocation)" -match '\(x86\)' -and -not [Environment]::Is64BitOperatingSystem) { 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise.msi' } else { 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi' } } }
+    @{ Rx = '^Notepad\+\+'; By = 'Notepad\+\+|Don Ho'; Args = '/S'; Ext = 'exe'; Url = { param($a) if ($a.DisplayName -match '64') { Get-GitHubFile 'notepad-plus-plus/notepad-plus-plus' 'Installer\.x64\.exe$' } else { Get-GitHubFile 'notepad-plus-plus/notepad-plus-plus' 'Installer\.exe$' } } }
+    @{ Rx = '^Git( version.*)?$'; By = 'Johannes Schindelin'; Args = '/VERYSILENT /NORESTART /NOCANCEL /SP-'; Ext = 'exe'; Url = { param($a) Get-GitHubFile 'git-for-windows/git' '^Git-[\d.]+-64-bit\.exe$' } }
+    @{ Rx = '^VLC media player'; By = 'VideoLAN'; Args = '/S'; Ext = 'exe'; Url = { param($a) $v = Get-Newest (Get-Page 'https://download.videolan.org/pub/videolan/vlc/last/win64/') 'vlc-([\d.]+)-win64\.exe"'; if ($v) { "https://download.videolan.org/pub/videolan/vlc/last/win64/vlc-$v-win64.exe" } } }
+    @{ Rx = '^PuTTY'; By = 'Simon Tatham'; Args = ''; Ext = 'msi'; Url = { param($a) $v = Get-Newest (Get-Page 'https://the.earth.li/~sgtatham/putty/latest/w64/') 'putty-64bit-([\d.]+)-installer\.msi'; if ($v) { "https://the.earth.li/~sgtatham/putty/latest/w64/putty-64bit-$v-installer.msi" } } }
+    @{ Rx = '^LibreOffice \d'; By = 'The Document Foundation'; Args = ''; Ext = 'msi'; Url = { param($a) $v = Get-Newest (Get-Page 'https://download.documentfoundation.org/libreoffice/stable/') 'href="([\d.]+)/"'; if ($v) { "https://download.documentfoundation.org/libreoffice/stable/$v/win/x86_64/LibreOffice_${v}_Win_x86-64.msi" } } }
+    @{ Rx = '^Microsoft Visual Studio Code$'; By = 'Microsoft Corporation'; Args = '/VERYSILENT /NORESTART /MERGETASKS=!runcode'; Ext = 'exe'; Url = { param($a) 'https://update.code.visualstudio.com/latest/win32-x64/stable' } }
+)
+$byHand = @()
+if (-not $managed) {
+    if ($choco) { L 'Programs that Chocolatey did not install are updated from their makers' } else { L 'winget and Chocolatey are not here: programs are updated from their makers' }
+    $seen = @{}
+    foreach ($a in (Get-Installed)) {
+        $d = @($direct | Where-Object { $a.DisplayName -match $_.Rx } | Select-Object -First 1)[0]
+        if (-not $d) { if ("$($a.Publisher)" -notmatch '^Microsoft|VMware|Oracle|Red Hat' -and $a.DisplayName -notmatch 'CyberPatriot|CCS|Maintenance Service') { $byHand += (Get-Label $a) }; continue }
+        if ($seen[$d.Rx]) { continue }
+        $seen[$d.Rx] = $true
+        $url = "$(& $d.Url $a)"
+        if ($url -notmatch '^https://') { L "$($a.DisplayName): the current version was not found"; $byHand += (Get-Label $a); continue }
+        $free = 99; try { $free = (New-Object System.IO.DriveInfo 'C').AvailableFreeSpace / 1GB } catch {}
+        if ($free -lt 4) { L 'Less than 4 GB free on drive C, stopping here'; $script:Review++; break }
+        $f = Join-Path $script:Tmp ([guid]::NewGuid().ToString('N') + '.' + $d.Ext)
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $f -UseBasicParsing -TimeoutSec 600 -ErrorAction Stop
+            $sig = Get-AuthenticodeSignature -LiteralPath $f
+            if ("$($sig.Status)" -ne 'Valid' -or "$($sig.SignerCertificate.Subject)" -notmatch "(?i)(^|[,\s])(CN|O)=`"?($($d.By))`"?\s*(,|$)") { L "$($a.DisplayName): the download is not signed by its maker, not installed"; $byHand += (Get-Label $a); continue }
+            if ($d.Ext -eq 'exe') {
+                $nv = $null; $ov = $null
+                try { $nv = [version]((Get-Item -LiteralPath $f).VersionInfo.ProductVersion -replace '[^\d.].*$', ''); $ov = [version]("$($a.DisplayVersion)" -replace '[^\d.].*$', '') } catch {}
+                if ($nv -and $ov -and $nv -le $ov) { L "$($a.DisplayName) is up to date"; continue }
+                $rc = Invoke-Tool "$($a.DisplayName): installing the current version" $f $d.Args 20
+            } else { $rc = Invoke-Tool "$($a.DisplayName): installing the current version" "$env:SystemRoot\System32\msiexec.exe" "/i `"$f`" /qn /norestart" 30 }
+            if ($rc -in 0, 1641, 3010, 1638) { $now = @(Get-Installed | Where-Object { $_.DisplayName -match $d.Rx } | Select-Object -First 1)[0]; L "$($a.DisplayName): $($a.DisplayVersion) -> $($now.DisplayVersion)" } else { L "$($a.DisplayName): the installer ended with code $rc"; $byHand += (Get-Label $a) }
+        } catch { L "$($a.DisplayName): $($_.Exception.Message)"; $byHand += (Get-Label $a) }
+        finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
+}
+if ($byHand.Count -gt 0) {
+    $script:Review++
+    L 'Check these programs by hand (Help > Check for updates, or the maker''s website):'
+    foreach ($h in ($byHand | Sort-Object -Unique)) { L "    $h" }
+}
+Remove-Item -LiteralPath $script:Tmp -Recurse -Force -ErrorAction SilentlyContinue
+if ($script:Review -eq 0) { L 'CP_ALL_APPS_DONE' } else { L 'CP_ALL_APPS_REVIEW' }
+'@
+    try {
+        Set-Content -LiteralPath $file -Value $body -Encoding ASCII -Force -ErrorAction Stop
+        $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+        $p = Start-Process -FilePath $ps -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $file) -WindowStyle Hidden -PassThru -ErrorAction Stop
+        $script:CpxUpdateAllStarted = $true
+        Add-CpxChange 'Updates' 'Updates of every installed program started' '' 'log: C:\CP-Notes\app-updates-all.log'
+        if (((Get-CpxVar 'WaitForUpdates' $false) -or (Get-CpxVar 'StepByStep' $false)) -and $p) {
+            Write-Host '    Updating every installed program now. This can take 5 to 40 minutes...'
+            [void]$p.WaitForExit(3600000)
+        }
+    } catch { Warn "Could not start the update of all programs: $($_.Exception.Message)" }
 }
 
 # ---------------------------------------------------------------------
@@ -8031,6 +8320,7 @@ foreach ($sn in $script:CpSvcBefore) {
 
 if (Get-Command Invoke-CpxHealth -ErrorAction SilentlyContinue) { Invoke-CpxHealth }
 if (Get-Command Invoke-CpxSafetyCheck -ErrorAction SilentlyContinue) { Invoke-CpxSafetyCheck }
+if (Get-Command Start-CpxUpdateAll -ErrorAction SilentlyContinue) { Start-CpxUpdateAll }
 Write-Host "Health Check Summary: $pCount PASS | $fCount FAIL | $sCount SKIP" -ForegroundColor Green
 if ($script:FailList.Count -gt 0) {
     Write-Host "`nFAILED CHECKS - fix these manually or inspect logs before the round ends:" -ForegroundColor Red
@@ -8075,7 +8365,8 @@ if (Get-Variable -Name CpxLedger -Scope Script -ErrorAction SilentlyContinue) {
 }
 Write-Host "Rollback bundle        : $($script:RollbackDir)" -ForegroundColor Cyan
 Write-Host "Deleted-files log      : $($script:DeletedCsv)" -ForegroundColor Cyan
-Write-Host "Windows Update log     : C:\CP-Notes\wu-install.log (background install; reboot only after safe)" -ForegroundColor Cyan
+Write-Host "Windows Update log     : C:\CP-Notes\wu-install.log (in the background; wait for a line with CP_WINDOWS_UPDATES_)" -ForegroundColor Cyan
+if (Get-CpxVar 'CpxUpdateAllStarted' $false) { Write-Host "Program updates log    : C:\CP-Notes\app-updates-all.log (in the background; wait for CP_ALL_APPS_DONE or CP_ALL_APPS_REVIEW)" -ForegroundColor Cyan }
 if (Test-Path 'C:\CP-Notes\archives-to-review.txt') {
     Write-Host "Archives to review     : C:\CP-Notes\archives-to-review.txt" -ForegroundColor Cyan
 }

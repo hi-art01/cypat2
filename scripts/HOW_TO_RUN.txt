@@ -287,17 +287,29 @@ computer. They make big system changes.
      Read the latest entry for each user. A password is recorded BEFORE
      it is applied. "NOT APPLIED" marks a failed change. Check the logs
      if the run was interrupted. Keep these files private.
-  3. If the script started background updates, check the newest run in
-     each log before rebooting.
-       Linux:   sudo tail /var/log/cp-apt-upgrade.log
-                CP_UPGRADE_DONE means success. For CP_UPGRADE_FAILED,
-                review the error and finish the updates manually.
-                Restarting before that can leave Linux unable to start.
-       Windows: C:\CP-Notes\app-updates.log
-                After CP_APP_UPDATES_STARTED, wait for CP_APP_UPDATES_DONE
-                or CP_APP_UPDATES_REVIEW. Review means at least one command
-                returned a nonzero status. Check which updates were missed.
-                Also check C:\CP-Notes\wu-install.log for Windows Update.
+  3. Wait for the updates. At the end the script starts updating EVERYTHING
+     in the background: Windows, or Linux with its kernel, and all programs.
+     This takes 10 to 60 minutes. Use the time for the checklist. Do not
+     restart or switch off the VM before the log says that it is done.
+     (Windows drivers are left alone: a wrong one can stop a VM.)
+       Linux:   sudo tail -n 20 /var/log/cp-apt-upgrade.log
+                CP_UPGRADE_DONE    everything worked
+                CP_UPGRADE_FAILED  read the lines above it, then run
+                    sudo apt-get update && sudo apt-get dist-upgrade
+                Restarting earlier can leave Linux unable to start.
+       Windows: C:\CP-Notes\wu-install.log      (Windows and Office)
+                CP_WINDOWS_UPDATES_DONE            everything worked
+                CP_WINDOWS_UPDATES_RESTART_NEEDED  restart the VM, then run
+                                                   the command below
+                CP_WINDOWS_UPDATES_REVIEW          open Settings > Windows
+                                                   Update and finish there
+                C:\CP-Notes\app-updates-all.log  (all other programs)
+                CP_ALL_APPS_DONE    everything worked
+                CP_ALL_APPS_REVIEW  the log lists the programs you have to
+                                    update by hand (Help > Check for updates)
+     Windows often finds more updates after a restart. Start the update
+     again in an Administrator PowerShell until the log says DONE:
+         powershell -ExecutionPolicy Bypass -File C:\CP-Notes\wu-install.ps1
      Verify required services, login access and the score after any reboot.
   4. Before repeating a run, review the README again. Running the defaults
      twice can reset passwords again. Use the keep-passwords switch below
@@ -326,7 +338,7 @@ computer. They make big system changes.
   Files that were MOVED away, not deleted (web shells, phpinfo pages and
   database dumps in web folders, files that hold passwords, backdoor
   rules, fake Windows programs, custom start-up scripts, hacking tool
-  archives):
+  archives, game folders, music and videos with a changed name):
     Windows: C:\CP-Notes\quarantine
     Linux:   the ext-quarantine folder inside the Linux backup folder above
   If the README needs one of them, copy it back.
@@ -369,8 +381,8 @@ computer. They make big system changes.
                           instead of deleting them (--unlisted keep = leave
                           them alone)
     --wait-for-upgrades   install all updates before finishing (slower)
-    --full-upgrade        also run apt full-upgrade in the background
-                          (Ubuntu and Mint)
+    --no-full-upgrade     leave out the updates that have to replace or
+                          remove another package (the default installs them)
     --scan                also run rootkit/antivirus scanners (slow)
     --full-audit          also write the long read-only audit report (slow)
     --step-by-step        ask before every section (slow)
@@ -378,8 +390,9 @@ computer. They make big system changes.
   Windows:
     -KeepPasswords        preserve existing passwords. New users still
                           need an initial password.
-    -WaitForUpdates       install application updates before finishing
-                          instead of in the background (slower)
+    -WaitForUpdates       install program updates before finishing instead
+                          of in the background (slower). Windows Update
+                          still runs in the background.
     -StepByStep           ask before every section (slow)
 
 
@@ -412,8 +425,9 @@ computer. They make big system changes.
   Windows: an uninstaller window opens and waits
     Some programs ignore the silent-uninstall switch. Click through it
     (Yes / Uninstall / Next). After 90 seconds the script stops that
-    uninstaller and moves on; the log then says to remove the program by
-    hand in Settings > Apps.
+    uninstaller and moves on. Later it tries again and moves the program's
+    folder to C:\CP-Notes\quarantine. If that is not possible either, the
+    checklist tells you to remove it in Settings > Apps.
 
   Linux: "Permission denied" or "bad interpreter"
     Start it with  sudo bash <file>  instead of  ./<file> .
