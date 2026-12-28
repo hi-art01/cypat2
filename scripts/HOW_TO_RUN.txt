@@ -269,13 +269,36 @@ computer. They make big system changes.
      Try a second sign-in before closing the first session. Test the services
      required by the README from an authorized client. Check these first.
 
+     Start with the current results, which list failures first.
+
+       Windows   C:\CP-Notes\check-results.txt
+       Linux     /var/log/cp-ext/check-results.txt  (extension checks)
+
+     On a rerun, look for REGRESSED first. Those checks passed last time
+     and now fail. FIXED means a previous failure passed. SAME means the
+     result stayed the same. FIRST means there is no matching prior label.
+     Only checks run this time appear. The totals are local checks and
+     cannot predict the competition score. Keep a copy before a rollback
+     if you need to compare runs across snapshots.
+
      - Windows checks registry types and values after Group Policy refresh.
        Newer SMB audit options apply only where the OS supports them.
        -RestrictNTLM blocks incoming and outgoing NTLM. Leave this switch
        off if a required app depends on NTLM. An existing block stays on.
+       Look for firewall exceptions on individual adapters, Defender
+       features that stayed disabled and required port ranges that only
+       partially match. Verify SMB clients can use encrypted data shares.
+       On a domain controller, review the effective policy for each
+       named administrator, including fine-grained password policies.
      - On Linux, check the manual checklist for custom PAM rules or missing
        modules. The scripts use pam_pwhistory for password history when
        available and fall back to pam_unix otherwise.
+       Review SSH Match warnings and NFS exports in /etc/exports.d.
+       The SSH test uses a sample address and never attempts a connection.
+       Check the actual clients allowed by the README before signing out.
+       If APT reports expired or future-dated metadata, verify the VM clock
+       and the mirror. Check SSSD trust warnings before restarting a login
+       service. Cloud-init edits affect future provisioning.
      - Try a required file share and an FTP transfer with the intended user.
        Aggressive mode restricts permissions on new vsftpd uploads and
        disables FTP permission changes. Check guest access if required.

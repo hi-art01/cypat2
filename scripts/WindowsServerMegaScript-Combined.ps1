@@ -710,7 +710,7 @@ function Set-CpxEventLog {
         if ($Classic) {
             $path = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\$Name"
             $kb = 0L
-            $old = Get-ItemPropertyValue -LiteralPath $path -Name MaxSize -ErrorAction SilentlyContinue
+            $old = (Get-ItemProperty -LiteralPath $path -Name MaxSize -ErrorAction SilentlyContinue).MaxSize
             if ([long]::TryParse("$old", [ref]$kb) -and $kb -gt 0 -and $kb -le 4194240) {
                 $size = [Math]::Max($size, $kb * 1KB)
             }
@@ -1006,6 +1006,20 @@ function Disable-ServiceSafe {
     else { Warn "Service $Name is still not Disabled (StartType=$after)" }
 }
 
+function Set-CpxFirewallLogMinimum {
+    # Preserve larger per-profile log sizes through both local setup and Group Policy refresh.
+    $script:CpxFirewallSizes = @{}
+    try {
+        foreach ($item in @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop)) {
+            $size = [long]$item.LogMaxSizeKilobytes
+            $script:CpxFirewallSizes["$($item.Name)Profile"] = [Math]::Max(16384L, $size)
+            if ($size -lt 16384) {
+                Set-NetFirewallProfile -Profile $item.Name -LogMaxSizeKilobytes 16384 -ErrorAction Stop
+            }
+        }
+    } catch { Warn "Could not set the firewall log minimum. $($_.Exception.Message)" }
+}
+
 function Add-PortAllowRule {
     param([string]$Spec)
     if ($Spec -match '^(\d{1,5}(?:-\d{1,5})?)(?:/(tcp|udp))?$') {
@@ -1062,9 +1076,11 @@ function Test-AllowedPortRule {
     $port = if ($Matches[2]) { "$($Matches[1])-$($Matches[2])" } else { $Matches[1] }
     $proto = if ($Matches[3]) { $Matches[3].ToUpperInvariant() } else { 'TCP' }
     $ruleName = "CP-Allow-$proto-$port"
-    foreach ($rule in @(Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Where-Object { $_.Direction -eq 'Inbound' -and "$($_.Enabled)" -eq 'True' -and "$($_.Action)" -eq 'Allow' })) {
+    foreach ($rule in @(Get-NetFirewallRule -PolicyStore ActiveStore -DisplayName $ruleName -ErrorAction SilentlyContinue | Where-Object { $_.Direction -eq 'Inbound' -and "$($_.Enabled)" -eq 'True' -and "$($_.Action)" -eq 'Allow' })) {
         foreach ($filter in @(Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue)) {
-            if (Test-AllowedPortFilter -AllowedSpecs @($Spec) -LocalPort ([string]$filter.LocalPort) -Protocol $filter.Protocol) { return $true }
+            # A rule covering only part of a requested range is insufficient.
+            if ([string]$filter.LocalPort -ne $port) { continue }
+            if (Test-AllowedPortFilter -AllowedSpecs @($Spec) -LocalPort $port -Protocol $filter.Protocol) { return $true }
         }
     }
     return $false
@@ -2518,7 +2534,7 @@ if (Confirm-Prompt "Apply Windows Server Security Options, LSA, CAD & LDAP Harde
     $srpKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Safer\CodeIdentifiers'
     if (Test-Path $srpKey) { Set-RegProperty $srpKey 'AuthenticodeEnabled' 0 }
     $ldapPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\LDAP'
-    if ((Get-ItemPropertyValue -LiteralPath $ldapPath -Name LDAPClientIntegrity -ErrorAction SilentlyContinue) -ne 2) {
+    if ((Get-ItemProperty -LiteralPath $ldapPath -Name LDAPClientIntegrity -ErrorAction SilentlyContinue).LDAPClientIntegrity -ne 2) {
         Set-RegProperty $ldapPath 'LDAPClientIntegrity' 1
     }
     Set-RegProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\CredSSP\Parameters' 'AllowEncryptionOracle' 0
@@ -3001,7 +3017,8 @@ if (Confirm-Prompt "Enable Windows Defender Real-Time Protection, Clean Suspicio
         }
     }
     # Signature updates are handled once in section 12, where they have a timeout and can be skipped.
-    Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True -DefaultInboundAction Block -DefaultOutboundAction Allow -LogAllowed True -LogBlocked True -LogMaxSizeKilobytes 16384 -LogFileName '%SystemRoot%\System32\LogFiles\Firewall\pfirewall.log' -NotifyOnListen False -ErrorAction SilentlyContinue
+    Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True -DefaultInboundAction Block -DefaultOutboundAction Allow -LogAllowed True -LogBlocked True -LogFileName '%SystemRoot%\System32\LogFiles\Firewall\pfirewall.log' -NotifyOnListen False -ErrorAction SilentlyContinue
+    Set-CpxFirewallLogMinimum
     Set-Service mpssvc -StartupType Automatic -ErrorAction SilentlyContinue
     Start-Service mpssvc -ErrorAction SilentlyContinue
 
@@ -5691,7 +5708,7 @@ function Invoke-CpxSafetyCheck {
 
 function Invoke-CpxHealth {
     # Called from Section 13 (after the Group Policy refresh and the base re-assertion).
-    if (-not $script:CpxRan) { return }
+    if (-not $script:CpxRan -and -not $script:CpxExpect.Count) { return }
     if (-not (Get-Command Check-Health -ErrorAction SilentlyContinue)) { return }
     Write-Host "  --- Extension Pack read-back ---" -ForegroundColor Cyan
     $reasserted = [System.Collections.Generic.List[string]]::new()
@@ -5722,6 +5739,7 @@ function Invoke-CpxHealth {
     }
     Check-Health ("EXT registry baseline verified ({0}/{1})" -f $ok, $total) ($bad.Count -eq 0)
     foreach ($b in @($bad.ToArray() | Select-Object -First 15)) { Check-Health "EXT value $b" $false }
+    if (-not $script:CpxRan) { return }
     if (-not $script:CpxIsDC -and (Get-Command Get-LocalUser -ErrorAction SilentlyContinue)) {
         $hidden = @(Get-LocalUser -ErrorAction SilentlyContinue | Where-Object { $_.Enabled -and $_.Name -match '\$$' })
         Check-Health 'EXT no enabled hidden (dollar-suffixed) local accounts' ($hidden.Count -eq 0)
@@ -5790,10 +5808,7 @@ $script:CpxWebShellLeft = @()
         $cpxRunExt = $false
         Warn "Extension Pack skipped by operator."
     }
-    if (-not $cpxRunExt) { return }
-
-    $script:CpxRan = $true
-    try { New-Item -ItemType Directory -Path $script:CpxBackupDir -Force -ErrorAction Stop | Out-Null } catch {}
+    # Later packs can run independently. Give them the same role and README exceptions.
     $cpxOs = $null
     try { $cpxOs = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop } catch {}
     $script:CpxIsServer = [bool]($cpxOs -and [int]$cpxOs.ProductType -ne 1)
@@ -5802,6 +5817,10 @@ $script:CpxWebShellLeft = @()
     $script:CpxKeep = @(@(Get-CpxVar 'KeepServices' @()) | Where-Object { $_ } | ForEach-Object { "$_".Trim() })
     $script:CpxKeepSw = @(@(Get-CpxVar 'KeepSoftware' @()) | Where-Object { $_ } | ForEach-Object { "$_".Trim() })
     $script:CpxAggressive = [bool](Get-CpxVar 'Aggressive' $true)
+    if (-not $cpxRunExt) { return }
+
+    $script:CpxRan = $true
+    try { New-Item -ItemType Directory -Path $script:CpxBackupDir -Force -ErrorAction Stop | Out-Null } catch {}
     $cpxAuthUsers = @(@(Get-CpxVar 'AuthorizedUsers' @()) | Where-Object { $_ } | ForEach-Object { "$_".Trim() })
     $cpxAuthAdmins = @(@(Get-CpxVar 'AuthorizedAdmins' @()) | Where-Object { $_ } | ForEach-Object { "$_".Trim() })
     $cpxAllAuth = @(@($cpxAuthUsers) + @($cpxAuthAdmins) | Select-Object -Unique)
@@ -6018,7 +6037,11 @@ $script:CpxWebShellLeft = @()
             Set-CpxReg $fp 'DisableNotifications' 1 -Area 'Firewall'
             Set-CpxReg "$fp\Logging" 'LogDroppedPackets' 1 -Area 'Firewall'
             Set-CpxReg "$fp\Logging" 'LogSuccessfulConnections' 1 -Area 'Firewall'
-            Set-CpxRegMin "$fp\Logging" 'LogFileSize' 16384 -Area 'Firewall'
+            $minimumKB = 16384
+            if ($script:CpxFirewallSizes -and $script:CpxFirewallSizes[$prof] -gt $minimumKB) {
+                $minimumKB = $script:CpxFirewallSizes[$prof]
+            }
+            Set-CpxRegMin "$fp\Logging" 'LogFileSize' $minimumKB -Area 'Firewall'
             Set-CpxReg "$fp\Logging" 'LogFilePath' '%SystemRoot%\System32\LogFiles\Firewall\pfirewall.log' 'ExpandString' -Area 'Firewall'
         }
 
@@ -6288,6 +6311,7 @@ $script:CpxWebShellLeft = @()
                 @('DisableIntrusionPreventionSystem', $false), @('DisableScanningNetworkFiles', $false), @('DisableInboundConnectionFiltering', $false),
                 @('DisableDnsParsing', $false), @('DisableDnsOverTcpParsing', $false), @('DisableHttpParsing', $false), @('DisableTlsParsing', $false),
                 @('DisableRdpParsing', $false), @('DisableSshParsing', $false), @('DisableSmtpParsing', $false), @('DisableFtpParsing', $false),
+                @('DisableDatagramProcessing', $false),
                 @('RealTimeScanDirection', 0), @('UILockdown', $false)
             )) { $mpWant[$pair[0]] = $pair[1] }
             if ($mpp) {
@@ -6317,8 +6341,12 @@ $script:CpxWebShellLeft = @()
                 $cur = ''
                 if ($mpp -and $mpp.PSObject.Properties[$k]) { $cur = "$($mpp.$k)" }
                 if ($cur -eq "$($mpWant[$k])") { continue }
+                if ($mpp.$k -is [enum] -and "$([int]$mpp.$k)" -eq "$($mpWant[$k])") { continue }
                 $sp = @{}; $sp[$k] = $mpWant[$k]
-                try { Set-MpPreference @sp -ErrorAction Stop; $pending += [pscustomobject]@{ K = $k; Before = $cur } } catch {}
+                try {
+                    Set-MpPreference @sp -ErrorAction Stop
+                    $pending += [pscustomobject]@{ K = $k; Before = $cur }
+                } catch { Add-CpxTodo "Defender could not set $k. $($_.Exception.Message)" }
             }
             if ($pending.Count -gt 0) {
                 $mpAfter = $null
@@ -6326,7 +6354,10 @@ $script:CpxWebShellLeft = @()
                 foreach ($pd in $pending) {
                     $now = '?'
                     if ($mpAfter -and $mpAfter.PSObject.Properties[$pd.K]) { $now = "$($mpAfter.($pd.K))" }
-                    if ($now -eq "$($mpWant[$pd.K])") { Add-CpxChange 'Defender' $pd.K $pd.Before $now }
+                    $value = $mpAfter.($pd.K)
+                    if ($now -eq "$($mpWant[$pd.K])" -or ($value -is [enum] -and "$([int]$value)" -eq "$($mpWant[$pd.K])")) {
+                        Add-CpxChange 'Defender' $pd.K $pd.Before $now
+                    }
                     else { Add-CpxTodo "Defender setting $($pd.K) did not stick (now '$now'). Tamper Protection or a policy may block it; set it in Windows Security." }
                 }
             }
@@ -8304,7 +8335,7 @@ $script:CpxWebShellLeft = @()
 
 
 # =====================================================================
-# SECTION 11Y-11S: MORE EXTENSION PACKS (same text in Desktop and Server-Combined)
+# SECTION 11Y-11S: MORE EXTENSION PACKS (shared by all four standalone Windows scripts)
 # =====================================================================
 # Shared helpers for the packs below. They build on the Section 11X functions.
 $script:CpxInfoNotes = Join-Path $script:CpxNotes 'CP-Info-Notes.txt'
@@ -8419,7 +8450,10 @@ function Update-CpxChecklist {
         Set-Content -LiteralPath $script:CpxInfoNotes -Value $notes -Encoding UTF8 -ErrorAction Stop
     } catch {}
     try {
-        $old = @(Get-Content -LiteralPath $script:CpxChecklist -Encoding UTF8 -ErrorAction Stop)
+        $old = @("Manual checks for this image", "")
+        if (Test-Path -LiteralPath $script:CpxChecklist) {
+            $old = @(Get-Content -LiteralPath $script:CpxChecklist -Encoding UTF8 -ErrorAction Stop)
+        }
         $have = @{}
         foreach ($l in $old) { $have["$l"] = $true }
         $new = @($script:CpxTodo | Where-Object { -not $have.ContainsKey("[ ] $_") } | ForEach-Object { "[ ] $_" })
@@ -8445,9 +8479,269 @@ function Update-CpxChecklist {
     } catch { Warn "EXT: could not add the last findings to the checklist: $($_.Exception.Message)" }
 }
 
+# Read the merged policy. A successful write to the local store does not override a domain policy.
+function Get-CpxFirewallChanges($Profile) {
+    $changes = @{}
+    $baseline = @{
+        Enabled = 'True'
+        DefaultInboundAction = 'Block'
+        DefaultOutboundAction = 'Allow'
+        LogAllowed = 'True'
+        LogBlocked = 'True'
+        AllowUnicastResponseToMulticast = 'False'
+    }
+    foreach ($setting in $baseline.Keys) {
+        if ("$($Profile.$setting)" -ne $baseline[$setting]) { $changes[$setting] = $baseline[$setting] }
+    }
+    if ([long]$Profile.LogMaxSizeKilobytes -lt 16384) { $changes.LogMaxSizeKilobytes = 16384 }
+    if ([string]::IsNullOrWhiteSpace($Profile.LogFileName) -or $Profile.LogFileName -match '^(?:NUL:?|NotConfigured)$') {
+        $changes.LogFileName = '%SystemRoot%\System32\LogFiles\Firewall\pfirewall.log'
+    }
+    return $changes
+}
+
+function Invoke-CpxFirewallCheck {
+    foreach ($name in 'Domain','Private','Public') {
+        $label = "$name firewall"
+        try {
+            $profile = Get-NetFirewallProfile -Name $name -PolicyStore ActiveStore -ErrorAction Stop
+            if (-not $profile) { throw 'Active profile is unavailable' }
+            $fix = Get-CpxFirewallChanges $profile
+            if ($fix.Count) {
+                try {
+                    Set-NetFirewallProfile -Profile $name @fix -ErrorAction Stop
+                } catch { Add-CpxTodo "$label could not be updated locally. $($_.Exception.Message)" }
+                $profile = Get-NetFirewallProfile -Name $name -PolicyStore ActiveStore -ErrorAction Stop
+                if (-not $profile) { throw 'Unable to read back the effective policy' }
+                $pending = Get-CpxFirewallChanges $profile
+                foreach ($key in $fix.Keys) {
+                    if (-not $pending.ContainsKey($key)) {
+                        Add-CpxChange Firewall "$label $key" 'out of policy' "$($profile.$key)" -Quiet
+                    }
+                }
+                $fix = $pending
+            }
+            Check-Health "$label enabled with default inbound blocking and outbound access" (
+                -not ($fix.ContainsKey('Enabled') -or $fix.ContainsKey('DefaultInboundAction') -or $fix.ContainsKey('DefaultOutboundAction'))
+            )
+            Check-Health "$label logs allowed and dropped traffic with at least 16 MB" (
+                -not ($fix.ContainsKey('LogAllowed') -or $fix.ContainsKey('LogBlocked') -or
+                      $fix.ContainsKey('LogMaxSizeKilobytes') -or $fix.ContainsKey('LogFileName'))
+            )
+            Check-Health "$label blocks unicast replies to multicast or broadcast traffic" (-not $fix.ContainsKey('AllowUnicastResponseToMulticast'))
+            foreach ($key in $fix.Keys) {
+                Add-CpxTodo "$label still has $key=$($profile.$key). Check the effective Group Policy for $name."
+            }
+            $disabled = @($profile.DisabledInterfaceAliases | Where-Object { $_ -and $_ -ne 'NotConfigured' })
+            Check-Health "$label covers all interfaces" ($disabled.Count -eq 0)
+            if ($disabled.Count) {
+                Add-CpxTodo "$label excludes $($disabled -join ', '). Review protected network connections in Firewall Properties."
+            }
+            if ("$($profile.AllowInboundRules)" -eq 'False' -and $AllowedPorts) {
+                Add-CpxTodo "$label ignores all inbound allow rules, including required ports. Check the block-all setting."
+            }
+            if ("$($profile.AllowLocalFirewallRules)" -eq 'False' -and $AllowedPorts) {
+                Add-CpxTodo "$label ignores local firewall rules. Verify README ports in domain policy."
+            }
+        } catch {
+            Check-Health "$label effective policy readable" $false
+            Add-CpxTodo "Check $label through Windows Defender Firewall. $($_.Exception.Message)"
+        }
+    }
+}
+
+# Apply share privacy controls to data shares only. Leave domain replication, printing and cluster shares alone.
+function Test-CpxDataShare($Share) {
+    if ($Share.Special -or $Share.Temporary -or $Share.ContinuouslyAvailable) { return $false }
+    if ($Share.Name -in @('SYSVOL','NETLOGON','PRINT$','IPC$','ADMIN$','ClusterStorage$')) { return $false }
+    if ($Share.ScopeName -and $Share.ScopeName -ne '*') { return $false }
+    if ($Share.ShareType -and "$($Share.ShareType)" -notin @('FileSystemDirectory','0')) { return $false }
+    return ($Share.Path -match '^[A-Za-z]:\\')
+}
+
+function Invoke-CpxShareCheck {
+    if (-not (Get-Command Get-SmbShare -ErrorAction SilentlyContinue)) { return }
+    try {
+        $shares = @(Get-SmbShare -ErrorAction Stop | Where-Object { Test-CpxDataShare $_ })
+        if (-not $shares.Count) { return }
+        $setter = Get-Command Set-SmbShare -ErrorAction SilentlyContinue
+        $server = Get-SmbServerConfiguration -ErrorAction Stop
+    } catch {
+        Add-CpxTodo "Could not check shared folders. $($_.Exception.Message)"
+        return
+    }
+    foreach ($share in $shares) {
+        $name = $share.Name
+        $want = @{ FolderEnumerationMode = 'AccessBased' }
+        if (-not $server.EncryptData) { $want.EncryptData = $true }
+        $fix = @{}
+        foreach ($key in $want.Keys) {
+            if ($share.PSObject.Properties[$key] -and "$($share.$key)" -ne "$($want[$key])") {
+                if ($setter -and $setter.Parameters.ContainsKey($key)) { $fix[$key] = $want[$key] }
+            }
+        }
+        $current = $share
+        if ($fix.Count -and $script:CpxAggressive) {
+            try {
+                Set-SmbShare -InputObject $share @fix -Force -Confirm:$false -ErrorAction Stop
+                $current = Get-SmbShare -Name $name -ErrorAction Stop
+                if (-not $current) { throw 'Share is no longer available' }
+                foreach ($key in $fix.Keys) {
+                    if ("$($current.$key)" -eq "$($fix[$key])") {
+                        Add-CpxChange SMB "Share $name $key" "$($share.$key)" "$($current.$key)"
+                    }
+                }
+            } catch { Add-CpxTodo "Review security settings for share $name. $($_.Exception.Message)" }
+        }
+        $hidden = "$($current.FolderEnumerationMode)" -eq 'AccessBased'
+        $encrypted = $server.EncryptData -or $current.EncryptData
+        Check-Health "Share $name hides inaccessible files" $hidden
+        Check-Health "Share $name uses SMB encryption" $encrypted
+        if (-not $hidden) { Add-CpxTodo "Enable access-based enumeration on share $name." }
+        if (-not $encrypted) { Add-CpxTodo "Verify client support for encryption on share $name." }
+        if ($current.CachingMode -and "$($current.CachingMode)" -in @('Documents','Programs','BranchCache')) {
+            Add-CpxTodo "Share $name allows automatic offline caching. Check whether the README requires this."
+        }
+    }
+}
+
+function Invoke-CpxDefenderCheck {
+    if (-not (Get-Command Get-MpComputerStatus -ErrorAction SilentlyContinue)) { return }
+    try {
+        $status = Get-MpComputerStatus -ErrorAction Stop
+        if (-not $status) { throw 'No Defender status returned' }
+        foreach ($entry in @(
+            @('AMServiceEnabled','antimalware service'),
+            @('AntivirusEnabled','antivirus engine'),
+            @('BehaviorMonitorEnabled','behavior monitoring'),
+            @('IoavProtectionEnabled','downloaded file scanning'),
+            @('OnAccessProtectionEnabled','on-access scanning'),
+            @('NISEnabled','network inspection')
+        )) {
+            $key = $entry[0]
+            if (-not $status.PSObject.Properties[$key]) { continue }
+            $ok = "$($status.$key)" -eq 'True'
+            Check-Health "Defender $($entry[1]) is active" $ok
+            if (-not $ok) { Add-CpxTodo "Defender $($entry[1]) is inactive. Verify the active antivirus provider and effective policy." }
+        }
+        if ($status.DefenderSignaturesOutOfDate -or ($null -ne $status.AntivirusSignatureAge -and $status.AntivirusSignatureAge -gt 7)) {
+            Add-CpxTodo 'Defender signatures are stale. Check the update source and confirm the signature date after updates finish.'
+        }
+        if ($status.RebootRequired) { Add-CpxTodo 'Defender reports a pending restart. Check VM safety and wait for updates before rebooting.' }
+        $prefs = Get-MpPreference -ErrorAction Stop
+        foreach ($key in @(
+            'DisableRealtimeMonitoring','DisableBehaviorMonitoring','DisableScriptScanning','DisableBlockAtFirstSeen',
+            'DisableIOAVProtection','DisableArchiveScanning','DisableEmailScanning','DisableRemovableDriveScanning',
+            'DisableIntrusionPreventionSystem','DisableDatagramProcessing',
+            'DisableDnsParsing','DisableDnsOverTcpParsing','DisableHttpParsing','DisableTlsParsing',
+            'DisableRdpParsing','DisableSshParsing','DisableFtpParsing','DisableSmtpParsing'
+        )) {
+            if ("$($prefs.$key)" -eq 'True') {
+                Add-CpxTodo "Defender reports $key enabled after policy refresh. Review that policy in Windows Security."
+            }
+        }
+        foreach ($kind in @('ExclusionPath','ExclusionProcess','ExclusionExtension','ExclusionIpAddress','AttackSurfaceReductionOnlyExclusions')) {
+            $count = @($prefs.$kind | Where-Object { $_ -and "$_" -notmatch '^N/A' }).Count
+            if ($count) { Add-CpxTodo "Defender reports $count remaining $kind entries. Compare them with required services." }
+        }
+    } catch { Add-CpxTodo "Could not verify Defender runtime protection. $($_.Exception.Message)" }
+}
+
+function Get-CpxDomainPolicyChanges($Policy) {
+    $fix = @{}
+    $length = Get-CpxInt 'MinLen' 14
+    $age = Get-CpxInt 'MaxAge' 60
+    $min = Get-CpxInt 'MinAge' 1
+    $threshold = Get-CpxInt 'Lockout' 5
+    if ($Policy.MinPasswordLength -lt $length) { $fix.MinPasswordLength = $length }
+    if (-not $Policy.ComplexityEnabled) { $fix.ComplexityEnabled = $true }
+    if ($Policy.ReversibleEncryptionEnabled) { $fix.ReversibleEncryptionEnabled = $false }
+    if ($Policy.PasswordHistoryCount -lt 24) { $fix.PasswordHistoryCount = 24 }
+    if ($Policy.LockoutThreshold -eq 0 -or $Policy.LockoutThreshold -gt $threshold) { $fix.LockoutThreshold = $threshold }
+
+    # AD rejects a minimum password age at or above a finite maximum.
+    $maxDays = $Policy.MaxPasswordAge.TotalDays
+    if ($maxDays -le 0 -or $maxDays -gt $age) {
+        $maxDays = $age
+        $fix.MaxPasswordAge = New-TimeSpan -Days $age
+    }
+    if ($Policy.MinPasswordAge.TotalDays -lt $min -or $Policy.MinPasswordAge.TotalDays -ge $maxDays) {
+        if ($min -lt $maxDays) { $fix.MinPasswordAge = New-TimeSpan -Days $min }
+    }
+    # A duration of zero already requires administrator unlock.
+    $window = $Policy.LockoutObservationWindow
+    if ($window.TotalMinutes -lt 30) {
+        $window = New-TimeSpan -Minutes 30
+        $fix.LockoutObservationWindow = $window
+    }
+    if ($Policy.LockoutDuration.TotalMinutes -gt 0 -and $Policy.LockoutDuration -lt $window) {
+        $fix.LockoutDuration = $window
+    }
+    return $fix
+}
+
+function Repair-CpxDomainPolicies {
+    try {
+        $policies = @(Get-ADFineGrainedPasswordPolicy -Filter * -ErrorAction Stop)
+    } catch {
+        Add-CpxTodo "Could not list fine-grained domain password policies. $($_.Exception.Message)"
+        return
+    }
+    foreach ($policy in $policies) {
+        $fix = Get-CpxDomainPolicyChanges $policy
+        if (-not $fix.Count) { continue }
+        $keys = ($fix.Keys | Sort-Object) -join ', '
+        try {
+            Set-ADFineGrainedPasswordPolicy -Identity $policy @fix -ErrorAction Stop
+            $current = Get-ADFineGrainedPasswordPolicy -Identity $policy -ErrorAction Stop
+            if (-not $current) { throw 'No result from policy verification' }
+            $pending = Get-CpxDomainPolicyChanges $current
+            if ($pending.Count) { throw "Still weak after update: $(($pending.Keys | Sort-Object) -join ', ')" }
+            Add-CpxChange AD2 "Verified password policy $($policy.Name)" 'weak settings' $keys
+        } catch {
+            Add-CpxTodo "Check password policy $($policy.Name) for $keys. $($_.Exception.Message)"
+        }
+    }
+}
+
+function Test-CpxAdminPolicies {
+    if (-not $script:CpxIsDC) { return }
+    $admins = @(@(Get-CpxVar 'AuthorizedAdmins' @()) | Where-Object { $_ } | Sort-Object -Unique)
+    if (-not $admins.Count) { return }
+    if (-not (Get-Command Get-ADUserResultantPasswordPolicy -ErrorAction SilentlyContinue)) {
+        Add-CpxTodo 'Check effective administrator password policies with the Active Directory module.'
+        return
+    }
+    $default = $null
+    foreach ($admin in $admins) {
+        try {
+            # No resultant fine-grained policy means the default domain policy applies.
+            $policy = Get-ADUserResultantPasswordPolicy -Identity $admin -ErrorAction Stop
+            $label = $policy.Name
+            if (-not $policy) {
+                if (-not $default) { $default = Get-ADDefaultDomainPasswordPolicy -ErrorAction Stop }
+                if (-not $default) { throw 'No domain policy returned' }
+                $policy = $default
+                $label = 'domain default'
+            }
+            $pending = Get-CpxDomainPolicyChanges $policy
+            Check-Health "Effective password policy for $admin ($label)" ($pending.Count -eq 0)
+            if ($pending.Count) {
+                Add-CpxTodo "Administrator $admin uses $label. Check $(($pending.Keys | Sort-Object) -join ', ')."
+            }
+        } catch {
+            Add-CpxTodo "Unable to verify the effective domain policy for $admin. $($_.Exception.Message)"
+        }
+    }
+}
+
 function Invoke-CpxPackHealth {
     # Read-back of the packs. Their registry values are checked together with those of Section 11X.
-    if (-not (Get-Variable -Name Cpx2Ran -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) { return }
+    if (Get-Command Invoke-Cpx6Health -ErrorAction SilentlyContinue) { Invoke-Cpx6Health }
+    if (Get-Command Invoke-Cpx7Health -ErrorAction SilentlyContinue) { Invoke-Cpx7Health }
+    if (Get-Command Invoke-Cpx8Health -ErrorAction SilentlyContinue) { Invoke-Cpx8Health }
+    if (-not $script:Cpx2Ran) { return }
+    Test-CpxAdminPolicies
     $guest501 = $null
     try { $guest501 = @(if ($script:CpxIsDC) { Get-ADUser -Identity "$((Get-ADDomain -ErrorAction Stop).DomainSID.Value)-501" -ErrorAction Stop } else { Get-LocalUser -ErrorAction SilentlyContinue | Where-Object { "$($_.SID)" -match '-501$' } })[0] } catch {}
     if ($guest501) { Check-Health "EXT built-in Guest account ('$($guest501.Name)') disabled" (-not $guest501.Enabled) }
@@ -8458,9 +8752,6 @@ function Invoke-CpxPackHealth {
     }
     $pp = (@(& netsh.exe interface portproxy show all 2>$null) -join '')
     Check-Health 'EXT no port forwarding (netsh portproxy)' ($pp -notmatch '\d+\.\d+\.\d+\.\d+')
-    if (Get-Command Invoke-Cpx6Health -ErrorAction SilentlyContinue) { Invoke-Cpx6Health }
-    if (Get-Command Invoke-Cpx7Health -ErrorAction SilentlyContinue) { Invoke-Cpx7Health }
-    if (Get-Command Invoke-Cpx8Health -ErrorAction SilentlyContinue) { Invoke-Cpx8Health }
 }
 
 # ---------------------------------------------------------------------
@@ -8514,9 +8805,6 @@ function Test-Cpx2PeHeader([string]$FilePath) {
     $c2FTP = [bool](Get-CpxVar 'FTPRequired' $false) -or (Test-CpxKeep 'FTPSVC')
     $c2SSH = [bool](Get-CpxVar 'OpenSSHRequired' $false) -or [bool](Get-CpxVar 'SSHRequired' $false) -or (Test-CpxKeep 'sshd')
     $c2PrintNeeded = [bool](Get-CpxVar 'PrintingRequired' $false) -or (Test-CpxKeep 'Spooler')
-    $c2MinLen = Get-CpxInt 'MinLen' 14
-    $c2MaxAge = Get-CpxInt 'MaxAge' 60
-    $c2Lockout = Get-CpxInt 'Lockout' 5
     $c2IsDomainJoined = [bool](Get-CpxVar 'IsDomainJoined' $false)
     if (-not $c2IsDomainJoined) { try { $c2IsDomainJoined = [bool]((Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).PartOfDomain) } catch {} }
     $c2DisableBuiltinAdmin = [bool](Get-CpxVar 'DisableBuiltinAdmin' $false)
@@ -8546,21 +8834,7 @@ function Test-Cpx2PeHeader([string]$FilePath) {
                 $dom = Get-ADDomain -ErrorAction SilentlyContinue
                 if ($dom) {
                     # Fine-Grained Password Policies (PSOs / FGPP).
-                    foreach ($pso in @(Get-ADFineGrainedPasswordPolicy -Filter * -ErrorAction SilentlyContinue)) {
-                        $pFix = @{}
-                        if ($pso.MinPasswordLength -lt $c2MinLen) { $pFix['MinPasswordLength'] = $c2MinLen }
-                        if (-not $pso.ComplexityEnabled) { $pFix['ComplexityEnabled'] = $true }
-                        if ($pso.ReversibleEncryptionEnabled) { $pFix['ReversibleEncryptionEnabled'] = $false }
-                        if ($pso.PasswordHistoryCount -lt 24) { $pFix['PasswordHistoryCount'] = 24 }
-                        if ($pso.LockoutThreshold -eq 0 -or $pso.LockoutThreshold -gt $c2Lockout) { $pFix['LockoutThreshold'] = $c2Lockout }
-                        if ($pso.MaxPasswordAge.TotalDays -le 0 -or $pso.MaxPasswordAge.TotalDays -gt $c2MaxAge) { $pFix['MaxPasswordAge'] = (New-TimeSpan -Days $c2MaxAge) }
-                        if ($pFix.Count -gt 0) {
-                            try {
-                                Set-ADFineGrainedPasswordPolicy -Identity $pso @pFix -ErrorAction Stop
-                                Add-CpxChange 'AD2' "Tightened FGPP '$($pso.Name)'" 'weak policy' (($pFix.Keys | Sort-Object) -join ',')
-                            } catch { Add-CpxTodo "FGPP '$($pso.Name)' has weak settings ($(($pFix.Keys) -join ', ')) - fix manually." }
-                        }
-                    }
+                    Repair-CpxDomainPolicies
 
                     # AD Recycle Bin (safe when domain mode >= 2008 R2).
                     try {
@@ -12085,7 +12359,8 @@ function Invoke-Cpx8Health {
 
     Info 'EXT: pack 8 finished'
 }
-if ($script:Cpx2Ran -or $script:Cpx6Ran -or $script:Cpx7Ran -or $script:Cpx8Ran) { Update-CpxChecklist }
+$script:CpxExtrasRan = $script:Cpx2Ran -or $script:Cpx3Ran -or $script:Cpx4Ran -or $script:Cpx5Ran -or $script:Cpx6Ran -or $script:Cpx7Ran -or $script:Cpx8Ran
+
 
 # ---------------------------------------------------------------------
 # 12. FINAL DEFENDER SCAN, GPO REFRESH & RESIDUAL CLEANUP
@@ -12180,7 +12455,7 @@ if (-not $AuditOnly -and -not $SelfTest -and (Confirm-Prompt "Re-apply critical 
     }
 
     try {
-        Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True -DefaultInboundAction Block -DefaultOutboundAction Allow -LogBlocked True -LogAllowed True -LogMaxSizeKilobytes 16384 -ErrorAction Stop
+        Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True -DefaultInboundAction Block -DefaultOutboundAction Allow -LogBlocked True -LogAllowed True -ErrorAction Stop
         Set-Service -Name mpssvc -StartupType Automatic -ErrorAction SilentlyContinue
         Start-Service -Name mpssvc -ErrorAction SilentlyContinue
         Info 'Reasserted enabled Windows Firewall profiles, default inbound blocking, and firewall logging'
@@ -12195,10 +12470,55 @@ if (-not $AuditOnly -and -not $SelfTest -and (Confirm-Prompt "Re-apply critical 
 Section "13. Automatic Health Check"
 
 $pCount = 0; $fCount = 0; $sCount = 0
+# Only compare checks seen in this run. A skipped service must never be counted as fixed.
+function Get-CpxCheckRows($Results, [string[]]$Previous) {
+    $prior = @{}
+    foreach ($line in $Previous) {
+        $fields = $line -split "`t", 3
+        if ($fields.Count -eq 3 -and $fields[0] -in @('PASS','FAIL')) { $prior[$fields[2]] = $fields[0] }
+    }
+    "Status`tChange`tCheck"
+    foreach ($state in 'FAIL','PASS') {
+        foreach ($label in $Results.Keys) {
+            if ($Results[$label] -ne $state) { continue }
+            $change = if (-not $prior.ContainsKey($label)) { 'FIRST' }
+                      elseif ($prior[$label] -eq $state) { 'SAME' }
+                      elseif ($state -eq 'FAIL') { 'REGRESSED' }
+                      else { 'FIXED' }
+            "$state`t$change`t$label"
+        }
+    }
+}
+
+function Save-CpxCheckResults {
+    if (-not $script:CpxResults.Count) { return }
+    $report = Join-Path $script:CpxNotes 'check-results.txt'
+    $tmp = Join-Path $script:CpxNotes ([IO.Path]::GetRandomFileName())
+    try {
+        $previous = @()
+        if (Test-Path -LiteralPath $report) {
+            $previous = @(Get-Content -LiteralPath $report -Encoding UTF8 -ErrorAction Stop)
+        }
+        $rows = @(Get-CpxCheckRows $script:CpxResults $previous)
+        Set-Content -LiteralPath $tmp -Value $rows -Encoding UTF8 -ErrorAction Stop
+        Move-Item -LiteralPath $tmp -Destination $report -Force -ErrorAction Stop
+        $regressed = @($rows | Where-Object { $_ -like "FAIL`tREGRESSED`t*" }).Count
+        $fixed = @($rows | Where-Object { $_ -like "PASS`tFIXED`t*" }).Count
+        Info "Compared with the previous run, $fixed checks improved and $regressed regressed. See $report"
+    } catch { Warn "Unable to save health results. $($_.Exception.Message)" }
+    finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }
+}
+
+$script:CpxResults = [ordered]@{}
 function Check-Health($name, $condition) {
+    $label = ("$name" -replace '[\r\n\t]+',' ' -replace '^(EXT value .*?) want .*$', '$1').Trim()
+    if (-not $condition) { $script:CpxResults[$label] = 'FAIL' }
+    elseif (-not $script:CpxResults.Contains($label)) { $script:CpxResults[$label] = 'PASS' }
     if ($condition) { Write-Host "  [ PASS ] $name" -ForegroundColor Green; Info "HEALTH PASS: $name"; $script:pCount++ }
     else { Write-Host "  [ FAIL ] $name" -ForegroundColor Red; Warn "HEALTH FAIL: $name"; $script:fCount++; $script:FailList += $name }
 }
+
+if ($script:CpxRan) { Invoke-CpxFirewallCheck }
 
 Check-Health "Windows Firewall Service Running" ((Get-Service mpssvc -ErrorAction SilentlyContinue).Status -eq 'Running')
 Check-Health "Windows Defender Service Running" ((Get-Service WinDefend -ErrorAction SilentlyContinue).Status -eq 'Running')
@@ -12273,7 +12593,7 @@ $uacAdminPrompt = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVer
 $uacSecureDesktop = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name 'PromptOnSecureDesktop' -ErrorAction SilentlyContinue).PromptOnSecureDesktop
 Check-Health "User Account Control (UAC) enabled at maximum security" ($enableLua -eq 1 -and $uacAdminPrompt -eq 2 -and $uacSecureDesktop -eq 1)
 
-$fwProfiles = @(Get-NetFirewallProfile -ErrorAction SilentlyContinue)
+$fwProfiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction SilentlyContinue)
 Check-Health "All Firewall profiles enabled with logging" (($fwProfiles | Where-Object { $_.Enabled }).Count -eq 3 -and ($fwProfiles | Where-Object { $_.LogBlocked }).Count -eq 3)
 foreach ($allowedPort in $AllowedPorts) {
     Check-Health "README inbound allow rule active: $allowedPort" (Test-AllowedPortRule $allowedPort)
@@ -12500,7 +12820,13 @@ foreach ($sn in $script:CpSvcBefore) {
 
 if (Get-Command Invoke-CpxHealth -ErrorAction SilentlyContinue) { Invoke-CpxHealth }
 if (Get-Command Invoke-CpxPackHealth -ErrorAction SilentlyContinue) { Invoke-CpxPackHealth }
+if ($script:CpxRan) {
+    Invoke-CpxShareCheck
+    Invoke-CpxDefenderCheck
+}
+if ($script:CpxRan -or $script:CpxExtrasRan) { Update-CpxChecklist }
 if (Get-Command Invoke-CpxSafetyCheck -ErrorAction SilentlyContinue) { Invoke-CpxSafetyCheck }
+Save-CpxCheckResults
 if (Get-Command Start-CpxUpdateAll -ErrorAction SilentlyContinue) { Start-CpxUpdateAll }
 Write-Host "Health Check Summary: $pCount PASS | $fCount FAIL | $sCount SKIP" -ForegroundColor Green
 if ($script:FailList.Count -gt 0) {

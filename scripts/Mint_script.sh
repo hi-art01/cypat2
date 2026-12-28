@@ -2913,8 +2913,8 @@ net.ipv4.tcp_max_syn_backlog = 2048
 # IPv6 redirects/source routes. IPv6 itself remains enabled.
 net.ipv6.conf.all.accept_redirects = 0
 net.ipv6.conf.default.accept_redirects = 0
-net.ipv6.conf.all.accept_source_route = 0
-net.ipv6.conf.default.accept_source_route = 0
+net.ipv6.conf.all.accept_source_route = -1
+net.ipv6.conf.default.accept_source_route = -1
 
 # Local hardening
 kernel.randomize_va_space = 2
@@ -4056,6 +4056,7 @@ EOF
 EOF
       fi
       systemctl enable --now auditd.service >/dev/null 2>&1 || true
+      ext9_audit_defaults
       command -v augenrules >/dev/null 2>&1 && augenrules --load >/dev/null 2>&1 || true
       systemctl is-active --quiet auditd.service 2>/dev/null && log "auditd enabled" || warn "auditd not active"
     fi
@@ -7653,25 +7654,78 @@ ext_ssh() {
 # ---------------------------------------------------------------------
 # EXT 8: network service configurations (only touched when installed)
 # ---------------------------------------------------------------------
+# Treat the primary exports file and every exports.d fragment as one policy.
+ext_nfs_render() {
+  awk -v disable="$2" '
+    /^[[:space:]]*(#|$)/ { print; next }
+    disable == "yes" { print "# CPX-disabled: " $0; next }
+    {
+      # Only replace complete options inside client option lists, never a path or comment.
+      tail = $0
+      out = ""
+      while (match(tail, /\([^()#]*\)/)) {
+        before = substr(tail, 1, RSTART - 1)
+        if (before ~ /#/) break
+        opts = substr(tail, RSTART + 1, RLENGTH - 2)
+        tail = substr(tail, RSTART + RLENGTH)
+        count = split(opts, opt, ",")
+        for (i = 1; i <= count; i++) {
+          if (opt[i] ~ /^[ \t]*no_root_squash[ \t]*$/) sub(/no_root_squash/, "root_squash", opt[i])
+          if (opt[i] ~ /^[ \t]*insecure[ \t]*$/) sub(/insecure/, "secure", opt[i])
+          if (opt[i] ~ /^[ \t]*async[ \t]*$/) sub(/async/, "sync", opt[i])
+          if (opt[i] ~ /^[ \t]*anon(uid|gid)=0[ \t]*$/) sub(/=0/, "=65534", opt[i])
+        }
+        out = out before "("
+        for (i = 1; i <= count; i++) out = out (i > 1 ? "," : "") opt[i]
+        out = out ")"
+      }
+      print out tail
+    }
+  ' "$1"
+}
+
 ext_nfs() {
-  local f=/etc/exports
-  [ -f "$f" ] || return 0
-  if [ "${REQ_NFS:-no}" != "yes" ] && ext_may_destroy && grep -Eq '^[[:space:]]*[^#[:space:]]' "$f"; then
-    ext_backup "$f"
-    if sed -i -E 's/^([[:space:]]*[^#[:space:]])/# CPX-disabled: \1/' "$f"; then
-      ext_change "nfs" "$f" "all shared folders switched off" "NFS is not in the README services"
-      command -v exportfs >/dev/null 2>&1 && exportfs -ra >/dev/null 2>&1
-      return 0
+  local f tmp disable=no
+  local -a changed=()
+  if [ "${REQ_NFS:-no}" != yes ] && ! ext6_wanted nfs && ext_may_destroy; then disable=yes; fi
+  for f in /etc/exports /etc/exports.d/*.exports; do
+    [ -f "$f" ] || continue
+    if [ -L "$f" ]; then ext_todo nfs "Check linked export table $f"; continue; fi
+    grep -Eq '^[[:space:]]*[^#[:space:]]' "$f" || continue
+    tmp=$(mktemp "$f.cpx.XXXXXX") || { ext_fail nfs "Cannot stage $f"; continue; }
+    if ! cp -p -- "$f" "$tmp" || ! ext_nfs_render "$f" "$disable" > "$tmp" || [ ! -s "$tmp" ]; then
+      ext_fail nfs "Could not prepare the export policy for $f"
+    elif ! cmp -s "$tmp" "$f"; then
+      if ext_backup "$f" && mv -f -- "$tmp" "$f"; then
+        changed+=("$f")
+      else
+        ext_fail nfs "Could not safely apply export policy to $f"
+      fi
+    fi
+    rm -f -- "$tmp"
+    if grep -Eq '^[^#]*[[:space:]]([*]|0[.]0[.]0[.]0/0|::/0)([(]|[[:space:]]|$)' "$f"; then
+      ext_todo nfs "$f exports to every host. Limit access to README clients."
+    fi
+    if grep -Eq '^[[:space:]]*/(root|etc|boot)?[[:space:]]' "$f"; then
+      ext_todo nfs "$f exports a system directory. Check its path and authorized clients."
+    fi
+    if grep -Eq '^[^#]*[(,][[:space:]]*(no_root_squash|insecure|anon(uid|gid)=0)[[:space:]]*[,)]' "$f"; then
+      ext_todo nfs "Unsafe export options remain in $f. Check multiline and custom entries."
+    fi
+  done
+  [ "${#changed[@]}" -gt 0 ] || return 0
+  if systemctl is-active --quiet nfs-server 2>/dev/null || systemctl is-active --quiet nfs-kernel-server 2>/dev/null; then
+    if ! exportfs -ra >/dev/null 2>&1; then
+      for f in "${changed[@]}"; do ext_restore "$f" || ext_fail nfs "Could not restore $f"; done
+      exportfs -ra >/dev/null 2>&1 || ext_fail nfs "Review the running export table after rollback"
+      ext_fail nfs "Export reload failed. Check /etc/exports and /etc/exports.d."
+      return 1
     fi
   fi
-  if grep -Eq '^[^#]*(no_root_squash|[(,]insecure[,)])' "$f"; then
-    ext_backup "$f"
-    sed -i -E '/^[[:space:]]*#/!{s/no_root_squash/root_squash/g; s/([(,])insecure([,)])/\1secure\2/g}' "$f"
-    ext_change "nfs" "$f" "export options hardened" "no_root_squash -> root_squash, insecure -> secure"
-    command -v exportfs >/dev/null 2>&1 && exportfs -ra >/dev/null 2>&1
-  fi
-  grep -Eq '^[^#]*[[:space:]][*]([(]|[[:space:]]|$)' "$f" && ext_todo "nfs" "/etc/exports shares a directory with every host (*) - restrict it to README hosts"
-  grep -Eq '^[[:space:]]*/[[:space:]]' "$f" && ext_todo "nfs" "/etc/exports exports the whole root filesystem (/)"
+  for f in "${changed[@]}"; do
+    if [ "$disable" = yes ]; then ext_change nfs "$f" "disabled exports not required by README"
+    else ext_change nfs "$f" "required root squashing, secure ports and synchronous writes"; fi
+  done
   return 0
 }
 
@@ -8345,6 +8399,48 @@ ext_sysctl_conflict() {
   return 0
 }
 
+# all/default can coexist with exceptions on adapters already present at boot.
+ext9_interface_settings() {
+  local base="$1" router="$2" family dir nic pair key value
+  local -a options
+  for family in ipv4 ipv6; do
+    options=(accept_redirects=0)
+    if [ "$family" = ipv4 ]; then
+      options+=(accept_source_route=0 secure_redirects=0 shared_media=0 log_martians=1)
+      [ "$router" = yes ] || options+=(send_redirects=0 proxy_arp=0)
+    else
+      options+=(accept_source_route=-1)
+    fi
+    for dir in "$base/$family/conf/"*; do
+      [ -d "$dir" ] || continue
+      nic="${dir##*/}"
+      case "$nic" in all|default|lo|veth*|docker*|virbr*|br-*|tun*|tap*|wg*) continue ;; esac
+      [[ "$nic" =~ ^[[:alnum:]_-]+$ ]] || continue
+      for pair in "${options[@]}"; do
+        key="${pair%%=*}"; value="${pair#*=}"
+        [ -f "$dir/$key" ] || continue
+        printf 'net.%s.conf.%s.%s %s\n' "$family" "$nic" "$key" "$value"
+      done
+    done
+  done
+}
+
+ext9_interface_health() {
+  local k v file live n=0 failures=""
+  while read -r k v <&3; do
+    file="/proc/sys/${k//.//}"
+    [ -e "$file" ] || continue
+    n=$((n+1))
+    if ! read -r live < "$file" || [ "$live" != "$v" ]; then failures+=" $k"; fi
+  done 3< <(ext9_interface_settings /proc/sys/net "${CPX9_ROUTER:-no}")
+  [ "$n" -gt 0 ] || return 0
+  if [ -n "$failures" ]; then
+    ext_hc "Network adapter settings ($n checked)" FAIL "review active interface overrides:$failures"
+  else
+    ext_hc "Network adapter settings ($n checked)" PASS
+  fi
+}
+
 ext_sysctl() {
   echo -e "\n${CPX_CYAN}--- EXT: kernel parameters (sysctl) ---${N}"
   local f=/etc/sysctl.d/99-cp-ext.conf k v line tmp live bad="" router="no"
@@ -8369,7 +8465,7 @@ ext_sysctl() {
               net.ipv4.conf.default.secure_redirects=0 net.ipv4.conf.all.log_martians=1 net.ipv4.conf.default.log_martians=1 \
               net.ipv4.icmp_echo_ignore_broadcasts=1 net.ipv4.icmp_ignore_bogus_error_responses=1 net.ipv4.conf.all.rp_filter=1 \
               net.ipv4.conf.default.rp_filter=1 net.ipv6.conf.all.accept_redirects=0 net.ipv6.conf.default.accept_redirects=0 \
-              net.ipv6.conf.all.accept_source_route=0 net.ipv6.conf.default.accept_source_route=0 kernel.yama.ptrace_scope=1 \
+              net.ipv6.conf.all.accept_source_route=-1 net.ipv6.conf.default.accept_source_route=-1 kernel.yama.ptrace_scope=1 \
               fs.protected_hardlinks=1 fs.protected_symlinks=1 fs.protected_fifos=2 fs.protected_regular=2 kernel.sysrq=0 \
               kernel.perf_event_paranoid=3 kernel.unprivileged_bpf_disabled=1 net.core.bpf_jit_harden=2 net.ipv4.tcp_rfc1337=1 \
               net.ipv6.conf.all.accept_ra=0 net.ipv6.conf.default.accept_ra=0; do
@@ -8386,6 +8482,13 @@ ext_sysctl() {
   if [ "$router" = "yes" ]; then
     unset 'CPX_SYSCTL_WANT[net.ipv4.ip_forward]' 'CPX_SYSCTL_WANT[net.ipv6.conf.all.forwarding]' 'CPX_SYSCTL_WANT[net.ipv6.conf.default.forwarding]'
   fi
+  CPX9_ROUTER="$router"
+  if ext6_wanted gateway router hotspot; then CPX9_ROUTER=yes; fi
+  while read -r k v <&3; do
+    [ -z "${CPX_SYSCTL_WANT[$k]+x}" ] || continue
+    CPX_SYSCTL_WANT[$k]="$v"
+    order+=("$k")
+  done 3< <(ext9_interface_settings /proc/sys/net "$CPX9_ROUTER")
   v=$(cat /proc/sys/kernel/core_pattern 2>/dev/null)
   case "$v" in
     '|'*) case "$v" in *apport*|*systemd-coredump*|*abrt*) ;; *) CPX_SYSCTL_WANT[kernel.core_pattern]="core"; order+=(kernel.core_pattern) ;; esac ;;
@@ -8417,8 +8520,9 @@ ext_sysctl() {
   sysctl --system >/dev/null 2>&1
   for k in "${!CPX_SYSCTL_WANT[@]}"; do
     [ -e "/proc/sys/${k//.//}" ] || continue
-    live=$(sysctl -n "$k" 2>/dev/null | tr -s '[:space:]' ' ')
-    live=$(trim_ws "$live")
+    # Read single-value procfs settings without spawning a pipeline for every adapter.
+    if ! read -r live < "/proc/sys/${k//.//}" 2>/dev/null; then live="unreadable"; fi
+    if [[ "$live" == *[[:space:]]* ]]; then live=$(tr -s '[:space:]' ' ' <<< "$live"); live="${live% }"; fi
     [ "$live" = "${CPX_SYSCTL_WANT[$k]}" ] || bad="$bad $k=$live(want ${CPX_SYSCTL_WANT[$k]})"
   done
   [ -n "$bad" ] && ext_todo "sysctl" "Kernel settings not active after sysctl --system:$bad"
@@ -8433,6 +8537,7 @@ ext_audit() {
   local -a rules=() good=() parts=()
   command -v auditctl >/dev/null 2>&1 || return 0
   echo -e "\n${CPX_CYAN}--- EXT: audit rules ---${N}"
+  ext9_audit_defaults
   if ! systemctl is-active --quiet auditd 2>/dev/null; then
     systemctl enable --now auditd >/dev/null 2>&1
     sleep 1
@@ -14389,11 +14494,15 @@ ext8_apt_refresh() {
     if [ "$rc" -eq 0 ] && ! grep -Eq '^(E: |W: (Failed to fetch|GPG error|Some index files))' <<< "$out"; then return 0; fi
     if grep -Eq 'Could not get lock|Unable to lock' <<< "$out"; then echo "    Waiting for another update program to finish..."; sleep 10; continue; fi
     changed="no"
-    if [ "$dates" = "no" ] && grep -Eq 'is not valid yet|is expired' <<< "$out"; then
-      dates="yes"; changed="yes"
-      opt+=(-o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=false)
-      command -v timedatectl >/dev/null 2>&1 && timeout 10 timedatectl set-ntp true >/dev/null 2>&1
-      ext_note "apt8" "The clock of this VM is wrong, so apt refused the package lists - refreshed without the date check"
+    if grep -Eq "is not valid yet|is expired" <<< "$out"; then
+      if [ "$dates" = no ]; then
+        dates=yes
+        ext9_time_sync
+        sleep 2
+        continue
+      fi
+      ext_todo apt8 "Package metadata is expired or future-dated. Verify the clock and repository freshness before updating."
+      return 1
     fi
     if [ "$net" = "yes" ]; then
       while read -r url suite <&3; do
@@ -14425,6 +14534,355 @@ ext8_apt_refresh() {
   fi
   return 1
 }
+# Repair global audit switches before the first rule load. Keep scoped exclusions and immutable mode intact.
+ext9_audit_defaults() {
+  local f status mode
+  [ "${CPX9_AUDIT_CHECKED:-no}" = yes ] && return 0
+  command -v auditctl >/dev/null 2>&1 || return 0
+  CPX9_AUDIT_CHECKED=yes
+  status=$(auditctl -s 2>/dev/null)
+  mode=$(awk '$1=="enabled"{print $2}' <<< "$status")
+  if [ "$mode" != 2 ]; then
+    if grep -Eq '^failure[[:space:]]+[02]$' <<< "$status"; then
+      if auditctl -f 1 >/dev/null 2>&1; then
+        ext_change audit9 kernel "log audit failures without halting the VM"
+      else
+        ext_todo audit9 "Check the kernel audit failure mode with auditctl -s"
+      fi
+    fi
+    if [ "$mode" = 0 ]; then
+      auditctl -e 1 >/dev/null 2>&1 && ext_change audit9 kernel "enabled auditing" ||
+        ext_todo audit9 "Kernel auditing is off. Verify auditctl -s and the boot parameters."
+    fi
+  fi
+  local -a rules=(/etc/audit/rules.d/*.rules)
+  if ! command -v augenrules >/dev/null 2>&1 || [ ! -e "${rules[0]}" ]; then rules=(/etc/audit/audit.rules); fi
+  for f in "${rules[@]}"; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    if ext6_sed "$f" audit9 "repaired global audit controls" "" \
+      -e 's/^[[:space:]]*-e[[:space:]]*0([[:space:]]*(#.*)?)$/-e 1\1/' \
+      -e 's/^[[:space:]]*-f[[:space:]]*[02]([[:space:]]*(#.*)?)$/-f 1\1/' \
+      -e 's/^[[:space:]]*-[aA][[:space:]]+(never,task|task,never|never,exit|exit,never)([[:space:]]*(#.*)?)$/# CPX removed unconditional audit suppression: &/'; then
+      [ "$mode" = 2 ] && ext_todo audit9 "Audit policy is locked. Check $f after the next reboot."
+    fi
+  done
+  return 0
+}
+
+ext9_audit_health() {
+  local status rules lost
+  command -v auditctl >/dev/null 2>&1 || return 0
+  status=$(auditctl -s 2>/dev/null) || { ext_hc "Read kernel audit status" FAIL "auditctl -s failed"; return 0; }
+  if grep -Eq '^failure[[:space:]]+1$' <<< "$status"; then
+    ext_hc "Kernel reports audit failures without a panic" PASS
+  else
+    ext_hc "Kernel reports audit failures without a panic" FAIL "check the -f setting and immutable mode"
+  fi
+  lost=$(awk '$1=="lost" {print $2}' <<< "$status")
+  if [ "$lost" = 0 ]; then
+    ext_hc "Kernel audit queue reports zero lost records" PASS
+  elif [[ "$lost" =~ ^[0-9]+$ ]]; then
+    ext_todo audit9 "Kernel has dropped $lost audit events since boot. Check the backlog and available disk space."
+  fi
+  rules=$(auditctl -l 2>/dev/null) || { ext_hc "Read active audit rules" FAIL "auditctl -l failed"; return 0; }
+  if grep -Eq '^-[aA][[:space:]]+(never,task|task,never|never,exit|exit,never)[[:space:]]*$' <<< "$rules"; then
+    ext_hc "No blanket audit suppression" FAIL "review auditctl -l and the rule fragments"
+  elif ! grep -Eq '^-(w|a|A)[[:space:]]' <<< "$rules"; then
+    ext_hc "Kernel audit rules loaded" FAIL "no active rules found"
+  else
+    ext_hc "Kernel audit rules loaded without blanket suppression" PASS
+  fi
+  return 0
+}
+
+# Keep repository date checks on. A stale mirror or incorrect VM clock must not disable them.
+ext9_time_sync() {
+  local unit v
+  command -v timedatectl >/dev/null 2>&1 || return 0
+  for unit in chrony chronyd ntp ntpsec openntpd systemd-timesyncd; do
+    systemctl is-active --quiet "$unit" 2>/dev/null && return 0
+  done
+  if timeout 12 timedatectl set-ntp true >/dev/null 2>&1; then
+    ext_change time9 "system clock" "requested network time synchronization"
+  else
+    ext_todo time9 "No active time synchronizer. Review the clock before package updates or domain sign-in."
+    return 0
+  fi
+  for v in 1 2 3; do
+    [ "$(timeout 4 timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ] && break
+    sleep 1
+  done
+  return 0
+}
+
+ext9_time_health() {
+  local synced
+  command -v timedatectl >/dev/null 2>&1 || return 0
+  synced=$(timeout 4 timedatectl show -p NTPSynchronized --value 2>/dev/null)
+  case "$synced" in
+    yes) ext_hc "System clock synchronized" PASS ;;
+    no) ext_todo time9 "The VM clock is not synchronized yet. Check the active NTP service and its time sources." ;;
+  esac
+  return 0
+}
+
+# Inspect effective Match rules for local logins without attempting an SSH connection.
+ext9_ssh_findings() {
+  awk -v user="$1" -v root="${SSH_ROOT_LOGIN_POLICY:-no}" -v auth="${SSH_PASSWORD_AUTH_POLICY:-keep}" '
+    $1=="permitrootlogin" && user=="root" && root=="no" && $2!="no" {print "root login is still permitted"}
+    $1=="permitemptypasswords" && $2!="no" {print "empty passwords permitted"}
+    $1=="passwordauthentication" && user!="root" && (auth=="yes" || auth=="no") && auth!=$2 {print "password authentication differs from the README"}
+    $1=="hostbasedauthentication" && $2=="yes" {print "host-based authentication enabled"}
+    $1=="ignorerhosts" && $2!="yes" {print "legacy host trust accepted"}
+    $1=="permituserenvironment" && $2!="no" {print "user environment overrides enabled"}
+    $1=="disableforwarding" && $2=="yes" {off=1}
+    $1=="gatewayports" && $2!="no" {gateway=1}
+    $1=="allowtcpforwarding" && ($2=="yes" || $2=="all" || $2=="remote") {remote=1}
+    $1=="maxauthtries" && $2+0>4 {print "more than four authentication attempts allowed"}
+    $1=="x11forwarding" && $2=="yes" {x11=1}
+    $1=="permittunnel" && $2!="no" {tunnel=1}
+    $1=="loglevel" && $2 ~ /^(QUIET|FATAL|ERROR)$/ {print "login logging reduced"}
+    END {
+      if (!off && remote && gateway) print "remote forwarding can listen beyond loopback"
+      if (!off && x11) print "X11 forwarding allowed"
+      if (!off && tunnel) print "network tunnels allowed"
+    }'
+}
+
+ext9_ssh_health() {
+  local u context effective issues seen=" " count=0
+  [ "${SSH_REQUIRED:-no}" = yes ] || systemctl is-active --quiet ssh 2>/dev/null || return 0
+  command -v sshd >/dev/null 2>&1 && [ -f /etc/ssh/sshd_config ] || return 0
+  for u in root "${SUDO_USER:-}" ${ADMIN_USERS:-} ${AUTHORIZED_USERS:-}; do
+    [[ "$u" =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*$ ]] || continue
+    [[ "$seen" == *" $u "* ]] && continue
+    seen+="$u "
+    id "$u" >/dev/null 2>&1 || continue
+    count=$((count + 1))
+    if [ "$count" -gt 24 ]; then ext_note ssh9 "Checked SSH Match rules for the first 24 local accounts."; break; fi
+    # TEST-NET is a synthetic Match Address input to sshd -T. It is never contacted.
+    context="user=$u,host=client.example.invalid,addr=192.0.2.1"
+    if ! effective=$(timeout 5 sshd -T -C "$context" 2>/dev/null) || [ -z "$effective" ]; then
+      ext_todo ssh9 "Cannot evaluate the effective SSH configuration for $u. Check sshd -t."
+      break
+    fi
+    issues=$(ext9_ssh_findings "$u" <<< "$effective" | paste -sd ',')
+    if [ -n "$issues" ]; then
+      ext_hc "SSH Match policy for $u" FAIL "$issues. Check Include and Match directives."
+    else
+      ext_hc "SSH Match policy for $u" PASS
+    fi
+  done
+  return 0
+}
+
+# Never log credential values. Restrict single-link files underneath the intended configuration directory only.
+ext9_private_config() {
+  local f="$1" meta
+  [ -f "$f" ] || return 0
+  meta=$(stat -c '%u:%g:%a:%h' -- "$f" 2>/dev/null) || return 0
+  if [ -L "$f" ] || [ "$(readlink -f -- "$f")" != "$f" ] || [ "${meta##*:}" != 1 ]; then
+    ext_todo perms9 "Review the link target and owner of $f before restricting it"
+    return 0
+  fi
+  case "$meta" in
+    0:0:600:1|0:0:400:1) return 0 ;;
+    0:*) ;;
+    *) ext_todo perms9 "Verify the service account that owns $f. Expected root for this configuration."; return 0 ;;
+  esac
+  ext_tighten 600 "$f" root:root
+  case "$(stat -c '%u:%g:%a' -- "$f" 2>/dev/null)" in
+    0:0:600|0:0:400) ;;
+    *) ext_todo perms9 "Check the ownership and access mode of $f. Expected root-only access." ;;
+  esac
+  return 0
+}
+
+ext9_network_configs() {
+  local f
+  for f in /etc/netplan/*.yaml /etc/netplan/*.yml /etc/wpa_supplicant/*.conf /var/lib/iwd/*.psk \
+           /var/lib/iwd/*.8021x /etc/ipsec.d/private/* /etc/iscsi/iscsid.conf /etc/default/iscsi \
+           /etc/network/interfaces.d/* /etc/network/interfaces /etc/ppp/peers/* /etc/NetworkManager/VPN/*.conf; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    case "$f" in
+      /etc/network/*|/etc/ppp/*|/etc/default/*)
+        grep -Eiq '^[[:space:]]*(wpa-psk|wpa-password|password|psk|wireless-key|chap_password)[[:space:]=]' "$f" || continue ;;
+    esac
+    ext9_private_config "$f"
+  done
+  for f in /etc/netplan/*.yaml /etc/netplan/*.yml; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    if grep -Eiq '^[[:space:]]*(mode:[[:space:]]*ap|key-management:[[:space:]]*none)([[:space:]]|$)' "$f" && ! ext6_wanted hotspot router; then
+      ext_todo net9 "Review wireless access-point or open-network settings in $f. Keep the active connection while checking."
+    fi
+  done
+  for f in /etc/systemd/timesyncd.conf /etc/systemd/timesyncd.conf.d/*.conf /etc/chrony/sources.d/*.sources; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    if grep -Eiq '^[[:space:]]*(NTP[[:space:]]*=[[:space:]]*|server[[:space:]]+)(0[.]0[.]0[.]0|127[.]0[.]0[.]1|::1|localhost)([[:space:]]|$)' "$f"; then
+      ext_todo time9 "Local or unspecified clock source in $f. Confirm the README time server."
+    fi
+  done
+  return 0
+}
+
+ext9_sssd_findings() {
+  awk '
+    /^[ \t]*[#;]/ || !NF { next }
+    /^[ \t]*\[/ { section=tolower($0); sub(/^[ \t]*/, "", section); next }
+    index($0, "=") {
+      k=tolower(substr($0, 1, index($0,"=")-1))
+      v=tolower(substr($0, index($0,"=")+1))
+      gsub(/[ \t]/, "", k); gsub(/^[ \t]+|[ \t]+$/, "", v)
+      if (k=="ldap_tls_reqcert" && v ~ /^(never|allow|try)$/) print "weak LDAP certificate validation"
+      if (k=="ldap_auth_disable_tls_never_use" && v=="true") print "LDAP authentication with TLS explicitly disabled"
+      if (k=="ldap_id_use_start_tls" && v=="false") print "LDAP identity lookup without StartTLS; check for LDAPS"
+      if (k=="access_provider" && v=="permit") print "all domain users permitted by the access provider"
+      if (k=="enumerate" && v=="true") print "domain enumeration explicitly enabled"
+      if (k=="ldap_default_authtok" && length(v)>0) print "stored LDAP bind credential; check access and rotation"
+      if (section=="[pam]" && k=="offline_credentials_expiration" && v=="0") print "offline credentials have no expiry"
+      if (k=="debug_level" && v ~ /^(8|9|10|0x[2-9a-f][0-9a-f]{3})$/) print "verbose identity debugging enabled"
+    }' "$1" | LC_ALL=C sort -u
+}
+
+ext9_directory_services() {
+  local f issue active=no
+  if grep -Eq '^(passwd|group|shadow):[^#]*[[:space:]](ldap|sss)([[:space:]]|$)' /etc/nsswitch.conf 2>/dev/null ||
+     systemctl is-active --quiet sssd 2>/dev/null || systemctl is-active --quiet nslcd 2>/dev/null; then active=yes; fi
+  for f in /etc/sssd/sssd.conf /etc/sssd/conf.d/*.conf; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    ext9_private_config "$f"
+    while IFS= read -r issue <&3; do
+      ext_todo identity9 "$f has $issue. Check the effective domain configuration before changing authentication."
+    done 3< <(ext9_sssd_findings "$f")
+  done
+  if [ -f /etc/sssd/sssd.conf ] && command -v sssctl >/dev/null 2>&1; then
+    timeout 12 sssctl config-check >/dev/null 2>&1 || ext_todo identity9 "SSSD configuration check failed. Review sssctl config-check before restarting SSSD."
+  fi
+  for f in /etc/ldap/ldap.conf /etc/openldap/ldap.conf /etc/nslcd.conf /etc/ldap.conf; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    if grep -Eiq '^[[:space:]]*(bindpw|rootpwmodpw)[[:space:]]+[^[:space:]#]' "$f"; then
+      ext_todo identity9 "$f contains a bind secret. Verify its service owner and permissions."
+    fi
+    if grep -Eiq '^[[:space:]]*TLS_REQCERT[[:space:]]+(never|allow|try)([[:space:]]|$)' "$f"; then
+      if [ "$active" = no ] && ext_may_destroy && [[ "$f" == */ldap/ldap.conf || "$f" == */openldap/ldap.conf ]]; then
+        ext6_sed "$f" identity9 "require LDAP server certificate verification" "" \
+          -e 's/^([[:space:]]*TLS_REQCERT[[:space:]]+)(never|allow|try)([[:space:]]*(#.*)?)$/\1demand\3/I'
+      fi
+      if grep -Eiq '^[[:space:]]*TLS_REQCERT[[:space:]]+(never|allow|try)([[:space:]]|$)' "$f"; then
+        ext_todo identity9 "Weak TLS certificate checking in $f. Test the LDAP trust chain before requiring verification."
+      fi
+    fi
+  done
+  return 0
+}
+
+ext9_cloud_defaults() {
+  local f
+  for f in /etc/cloud/cloud.cfg /etc/cloud/cloud.cfg.d/*.cfg; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    # Only edit unambiguous, top-level scalar values. Never replay provisioning on an existing image.
+    if [ "${SSH_ROOT_LOGIN_POLICY:-no}" = no ] && ext_may_destroy; then
+      ext6_sed "$f" cloud9 "disable future cloud-init root logins" "" \
+        -e 's/^(disable_root:[[:space:]]*)(false|no|0)([[:space:]]*(#.*)?)$/\1true\3/I'
+    fi
+    if [ "${SSH_PASSWORD_AUTH_POLICY:-keep}" = no ] && ext_may_destroy; then
+      ext6_sed "$f" cloud9 "honor disabled SSH password login during provisioning" "" \
+        -e 's/^(ssh_pwauth:[[:space:]]*)(true|yes|1)([[:space:]]*(#.*)?)$/\1false\3/I'
+    fi
+    if grep -Eiq '^[[:space:]]*(passwd|plain_text_passwd|password):[[:space:]]*[^#[:space:]]' "$f"; then
+      ext_todo cloud9 "Review the stored password setting in $f. Avoid putting its value in reports."
+    fi
+    if grep -Eiq '^[[:space:]]*(lock_passwd:[[:space:]]*(no|false)|sudo:.*NOPASSWD)' "$f"; then
+      ext_todo cloud9 "Review password and passwordless sudo defaults for accounts provisioned by $f."
+    fi
+  done
+  return 0
+}
+
+ext9_haproxy_valid() {
+  timeout 15 haproxy -c -f "$1" >/dev/null 2>&1
+}
+
+ext9_proxy() {
+  local f=/etc/haproxy/haproxy.cfg
+  [ -f "$f" ] && [ ! -L "$f" ] || return 0
+  if grep -Eiq '^[[:space:]]*(ssl-server-verify[[:space:]]+none|(server|default-server|server-template)[[:space:]].*[[:space:]]verify[[:space:]]+none)' "$f"; then
+    ext_todo proxy9 "HAProxy skips backend certificate verification. Check backend names and CA files before enforcing it."
+  fi
+  if grep -Eiq '^[[:space:]]*stats[[:space:]]+enable' "$f" && ! grep -Eiq '^[[:space:]]*(stats[[:space:]]+auth|http-request[[:space:]]+auth)' "$f"; then
+    ext_todo proxy9 "Review access to HAProxy statistics. No authentication directive found in $f."
+  fi
+  if ! command -v haproxy >/dev/null 2>&1 || ! ext9_haproxy_valid "$f"; then
+    ext_todo proxy9 "HAProxy configuration could not be validated. Review $f before restarting."
+    return 0
+  fi
+  if ext_may_destroy && ext6_sed "$f" proxy9 "restricted HAProxy admin access and old TLS versions" ext9_haproxy_valid \
+     -e 's/^([[:space:]]*stats[[:space:]]+admin([[:space:]]+if[[:space:]]+TRUE)?[[:space:]]*(#.*)?)$/# CPX disabled unrestricted administration: \1/I' \
+     -e '/^[[:space:]]*(bind|ssl-default-bind-options)[[:space:]]/s/([[:space:]]ssl-min-ver[[:space:]]+)(SSLv3|TLSv1[.][01])([[:space:]]|$)/\1TLSv1.2\3/g' \
+     -e 's/^([[:space:]]*stats[[:space:]]+show-node)([[:space:]].*)?$/# CPX disabled stats node disclosure: \1/'; then
+    if systemctl is-active --quiet haproxy 2>/dev/null && ! systemctl reload haproxy >/dev/null 2>&1; then
+      ext_restore "$f" && systemctl reload haproxy >/dev/null 2>&1
+      ext_fail proxy9 "HAProxy reload failed. Check the restored configuration."
+    fi
+  fi
+  return 0
+}
+
+sec_ext9_aggressive() {
+  local step
+  [ "${SELF_TEST:-no}" != yes ] && [ "${AUDIT_ONLY:-no}" != yes ] && [ "${CPX_RAN:-no}" = yes ] || return 0
+  echo -e "\n${Y}=== Extension Pack 9: network profiles, directory authentication, provisioning and proxy settings ===${N}"
+  for step in ext9_network_configs ext9_directory_services ext9_cloud_defaults ext9_proxy ext9_time_sync; do
+    "$step" || ext_fail "$step" "Configuration checks incomplete"
+  done
+  CPX9_RAN=yes
+  return 0
+}
+
+# Failures first. Compare exact check names and exclude skipped checks from the comparison.
+ext9_check_rows() {
+  awk -F '\t' '
+    FILENAME==ARGV[1] { if ($1=="PASS" || $1=="FAIL") prior[$3]=$1; next }
+    ($1=="PASS" || $1=="FAIL") && $2!="" {
+      if (!($2 in result)) names[++count]=$2
+      if (result[$2]!="FAIL") result[$2]=$1
+    }
+    END {
+      if (!count) exit 1
+      print "Status\tChange\tCheck"
+      for (pass=0; pass<=1; pass++) for (i=1; i<=count; i++) {
+        key=names[i]; state=result[key]
+        if ((state=="PASS")!=pass) continue
+        change = !(key in prior) ? "FIRST" : prior[key]==state ? "SAME" : pass ? "FIXED" : "REGRESSED"
+        print state "\t" change "\t" key
+      }
+    }' "$1" "$2"
+}
+
+ext9_save_results() {
+  [ "${CPX_RAN:-no}" = yes ] && [ -s "$CPX_HEALTH_REPORT" ] || return 0
+  local report="$CPX_DIR/check-results.txt" previous=/dev/null tmp
+  [ -f "$report" ] && [ ! -L "$report" ] && previous="$report"
+  tmp=$(mktemp "$CPX_DIR/.checks.XXXXXX") || { warn "Could not stage the health report"; return 0; }
+  if ext9_check_rows "$previous" "$CPX_HEALTH_REPORT" > "$tmp" && mv -f -- "$tmp" "$report"; then
+    awk -F '\t' '$2=="REGRESSED"{r++} $2=="FIXED"{f++} END{printf "Compared with the previous run, %d checks improved and %d regressed. See %s\n", f,r,FILENAME}' "$report"
+  else
+    rm -f -- "$tmp"
+    warn "Unable to update $report"
+  fi
+  return 0
+}
+
+sec_ext9_health() {
+  [ "${CPX9_RAN:-no}" = yes ] || return 0
+  echo -e "\n${CPX_CYAN}=== Effective audit, clock and SSH settings ===${N}"
+  ext9_audit_health
+  ext9_interface_health
+  ext9_time_health
+  ext9_ssh_health
+  return 0
+}
+
 sec_ext8_aggressive() {
   local step
   [ "${SELF_TEST:-no}" = "yes" ] && return 0
@@ -17665,6 +18123,7 @@ sec_ext5_aggressive
 sec_ext6_aggressive
 sec_ext7_aggressive
 sec_ext8_aggressive
+sec_ext9_aggressive
 sec_upgrade
 sec_guide_108_audit
 sec_training_round2_exact
@@ -17680,7 +18139,9 @@ sec_ext4_health
 sec_ext5_health
 sec_ext6_health
 sec_ext8_health
+sec_ext9_health
 sec_ext7_health
+ext9_save_results
 ext_start_background_upgrade
 
 echo -e "\n${G}====================================================${N}"

@@ -81,6 +81,71 @@ $single"; then echo "Accepted a custom PAM stack in $script"; exit 1; fi
     [[ "$(ext_smb_min_protocol - server <<< 'server min protocol = SMB2')" == SMB3_11 ]]
   )
   (
+    source <(sed -n '/^ext9_interface_settings() {$/,/^}$/p' "$script")
+    temp=$(mktemp -d)
+    trap 'rm -f -- "$temp"/ipv4/conf/{eth0,lo,default,tun0}/{send_redirects,accept_redirects} "$temp/ipv6/conf/eth0/accept_source_route"; rmdir -- "$temp"/ipv4/conf/{eth0,lo,default,tun0} "$temp/ipv6/conf/eth0" "$temp"/{ipv4,ipv6}/conf "$temp"/{ipv4,ipv6} "$temp"' EXIT
+    mkdir -p "$temp"/ipv4/conf/{eth0,lo,default,tun0} "$temp/ipv6/conf/eth0"
+    touch "$temp"/ipv4/conf/{eth0,lo,default,tun0}/{send_redirects,accept_redirects} "$temp/ipv6/conf/eth0/accept_source_route"
+    result=$(ext9_interface_settings "$temp" no)
+    [[ "$result" == 'net.ipv4.conf.eth0.accept_redirects 0
+net.ipv4.conf.eth0.send_redirects 0
+net.ipv6.conf.eth0.accept_source_route -1' ]]
+    [[ "$(ext9_interface_settings "$temp" yes)" != *'send_redirects'* ]]
+  )
+  (
+    source <(sed -n '/^ext_nfs_render() {$/,/^}$/p; /^ext9_ssh_findings() {$/,/^}$/p; /^ext9_sssd_findings() {$/,/^}$/p' "$script")
+    exports='/srv/no_root_squash team(rw,async,no_root_squash,anonuid=0,insecure) other(ro,insecure_locks) # (insecure)
+# /srv/backup *(insecure)'
+    result=$(ext_nfs_render - no <<< "$exports")
+    [[ "$result" == '/srv/no_root_squash team(rw,sync,root_squash,anonuid=65534,secure) other(ro,insecure_locks) # (insecure)
+# /srv/backup *(insecure)' ]]
+    [[ "$(ext_nfs_render - no <<< "$result")" == "$result" ]]
+    [[ "$(ext_nfs_render - yes <<< "$exports")" == "# CPX-disabled: $exports" ]]
+    ssh_rules='permitrootlogin yes
+passwordauthentication yes
+maxauthtries 4
+x11forwarding yes
+gatewayports yes
+allowtcpforwarding remote
+disableforwarding yes'
+    SSH_ROOT_LOGIN_POLICY=no SSH_PASSWORD_AUTH_POLICY=no
+    [[ "$(ext9_ssh_findings root <<< "$ssh_rules")" == 'root login is still permitted' ]]
+    [[ "$(ext9_ssh_findings alice <<< "$ssh_rules")" == 'password authentication differs from the README' ]]
+    [[ "$(ext9_ssh_findings alice <<< "${ssh_rules/disableforwarding yes/disableforwarding no}")" == *'remote forwarding'* ]]
+    findings=$(ext9_sssd_findings - <<'SSSD'
+[domain/example]
+ldap_tls_reqcert = never
+ldap_default_authtok = fixture-private-value
+# access_provider = permit
+[pam]
+offline_credentials_expiration = 0
+SSSD
+    )
+    [[ "$findings" == *'weak LDAP'* && "$findings" == *'offline credentials'* && "$findings" == *'bind credential'* ]]
+    [[ "$findings" != *'fixture-private-value'* && "$findings" != *'all domain users'* ]]
+  )
+  (
+    # Point the audit rule directory at a disposable fixture and intercept kernel calls.
+    temp=$(mktemp -d)
+    trap 'rm -f -- "$temp/active.rules"; rmdir -- "$temp"' EXIT
+    source <(sed -n '/^ext9_audit_defaults() {$/,/^}$/p; /^ext6_sed() {$/,/^}$/p' "$script" |
+      sed 's|/etc/audit/rules.d/|"$temp"/|g')
+    ext_backup() { [[ $1 == "$temp/active.rules" ]]; }
+    ext_change() { :; }
+    augenrules() { exit 99; }
+    auditctl() { [[ "$1" == -s ]] || exit 99; echo 'enabled 2'; }
+    ext_todo() { review=$2; }
+    CPX9_AUDIT_CHECKED=no
+    printf '%s\n' '-a never,task' '-a never,exit -F uid=77' '-e 0' '-f 2' '-e 2' > "$temp/active.rules"
+    ext9_audit_defaults
+    [[ "$review" == *'locked'* ]]
+    [[ "$(cat "$temp/active.rules")" == '# CPX removed unconditional audit suppression: -a never,task
+-a never,exit -F uid=77
+-e 1
+-f 1
+-e 2' ]]
+  )
+  (
     source <(sed -n '/^ext_set_password() {$/,/^}$/p' "$script")
     ext_is_operator() { [[ $1 == operator ]]; }
     inlist() { [[ $1 == locked ]]; }
@@ -96,6 +161,13 @@ $single"; then echo "Accepted a custom PAM stack in $script"; exit 1; fi
     ext_set_password locked
     if ext_set_password alice; then exit 1; fi
     [[ "$failure" == "Could not save password"* ]]
+  )
+  (
+    source <(sed -n '/^ext9_check_rows() {$/,/^}$/p' "$script")
+    before=$'FAIL\tSAME\tOld\nFAIL\tFIRST\tFixed\nPASS\tFIRST\tBroke'
+    after=$'PASS\tFixed\tok\nFAIL\tBroke\terr\nPASS\tNew\tok\nPASS\tBroke\tduplicate'
+    actual=$(ext9_check_rows <(printf '%s\n' "$before") <(printf '%s\n' "$after"))
+    [[ "$actual" == $'Status\tChange\tCheck\nFAIL\tREGRESSED\tBroke\nPASS\tFIXED\tFixed\nPASS\tFIRST\tNew' ]]
   )
   echo "PASS $script"
 done
