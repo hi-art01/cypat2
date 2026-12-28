@@ -285,7 +285,8 @@ computer. They make big system changes.
        Newer SMB audit options apply only where the OS supports them.
        -RestrictNTLM blocks incoming and outgoing NTLM. Leave this switch
        off if a required app depends on NTLM. An existing block stays on.
-       Look for firewall exceptions on individual adapters, Defender
+       Adapters excluded from the firewall are put back under it. If a
+       domain policy blocks that, it is on the checklist. Look for Defender
        features that stayed disabled and required port ranges that only
        partially match. Verify SMB clients can use encrypted data shares.
        On a domain controller, review the effective policy for each

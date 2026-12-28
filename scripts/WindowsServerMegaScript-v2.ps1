@@ -7641,6 +7641,17 @@ function Invoke-CpxFirewallCheck {
                 Add-CpxTodo "$label still has $key=$($profile.$key). Check the effective Group Policy for $name."
             }
             $disabled = @($profile.DisabledInterfaceAliases | Where-Object { $_ -and $_ -ne 'NotConfigured' })
+            if ($disabled.Count) {
+                # Separate call, so a refusal here cannot undo the other profile repairs.
+                $was = $disabled -join ', '
+                try {
+                    Set-NetFirewallProfile -Profile $name -DisabledInterfaceAliases NotConfigured -ErrorAction Stop
+                    $profile = Get-NetFirewallProfile -Name $name -PolicyStore ActiveStore -ErrorAction Stop
+                    if (-not $profile) { throw 'Unable to read back the effective policy' }
+                    $disabled = @($profile.DisabledInterfaceAliases | Where-Object { $_ -and $_ -ne 'NotConfigured' })
+                    if (-not $disabled.Count) { Add-CpxChange Firewall "$label covers every network adapter again" "excluded: $was" 'none excluded' }
+                } catch { Add-CpxTodo "$label could not cover $was. $($_.Exception.Message)" }
+            }
             Check-Health "$label covers all interfaces" ($disabled.Count -eq 0)
             if ($disabled.Count) {
                 Add-CpxTodo "$label excludes $($disabled -join ', '). Review protected network connections in Firewall Properties."

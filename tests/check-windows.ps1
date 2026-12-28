@@ -116,12 +116,14 @@ function Test-PolicyHelpers($Ast) {
         Enabled = $true; DefaultInboundAction = 'Allow'; DefaultOutboundAction = 'Allow'
         LogMaxSizeKilobytes = 65536; LogAllowed = $true; LogBlocked = $false
         AllowUnicastResponseToMulticast = $false; LogFileName = 'existing.log'
+        DisabledInterfaceAliases = @('Ethernet')
     }
     function Get-NetFirewallProfile($Name,$PolicyStore) {
         if ($PolicyStore -ne 'ActiveStore') { throw 'Read local profile only' }
         $effective
     }
-    function Set-NetFirewallProfile($Profile,$DefaultInboundAction,$LogBlocked) {
+    function Set-NetFirewallProfile($Profile,$DefaultInboundAction,$LogBlocked,$DisabledInterfaceAliases) {
+        if ($DisabledInterfaceAliases) { $effective.DisabledInterfaceAliases = $DisabledInterfaceAliases }
         if ($PSBoundParameters.ContainsKey('LogBlocked')) { $effective.LogBlocked = $LogBlocked }
         # Simulate a domain policy overriding only the inbound setting.
         if ($Profile -ne 'Domain' -and $PSBoundParameters.ContainsKey('DefaultInboundAction')) {
@@ -138,6 +140,7 @@ function Test-PolicyHelpers($Ast) {
         throw "Unexpected firewall results. Failed checks $script:failedChecks. Review $script:review"
     }
     if ((Get-CpxFirewallChanges $effective).Count) { throw 'Repeated firewall repair' }
+    if ($effective.DisabledInterfaceAliases -ne 'NotConfigured') { throw 'Adapter still excluded from the firewall' }
 
     $mockShare = [pscustomobject]@{
         Name = 'Team'; Path = 'D:\Data'; ShareType = 'FileSystemDirectory'; ScopeName = '*'
