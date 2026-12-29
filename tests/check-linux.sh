@@ -25,6 +25,22 @@ with tempfile.TemporaryDirectory() as directory:
     assert run("yes").stdout == result.stdout
     policy.write_text("not json")
     assert run("yes").returncode != 0
+
+    clean = source.split("<<'CPX12POLICY'\n", 1)[1].split("\nCPX12POLICY", 1)[0]
+    def filter_policy(text):
+        policy.write_text(text)
+        return subprocess.run([sys.executable, "-c", clean, str(policy)], capture_output=True, text=True)
+    named = ["https://[*.]school.example", "https://portal.example/*"]
+    data = {"NotificationsAllowedForUrls": ["*", "https://*/*"] + named,
+            "FileSystemWriteAllowedForUrls": ["<all_urls>"], "URLBlocklist": ["*"]}
+    result = filter_policy(json.dumps(data))
+    data.update(NotificationsAllowedForUrls=named, FileSystemWriteAllowedForUrls=[])
+    assert result.returncode == 0 and json.loads(result.stdout) == data
+    repeat = filter_policy(result.stdout)
+    assert repeat.returncode == 0 and not repeat.stdout
+    for bad in ('{"a":1, "a":2}', '[]', 'invalid', '{"ClipboardAllowedForUrls":[3]}'):
+        result = filter_policy(bad)
+        assert result.returncode != 0 and not result.stdout
 PY
   fi
   preview=$("$BASH" "$script" --self-test --users 'alice,bob' --admins bob --keep ssh --unlisted lock --keep-passwords)
@@ -169,5 +185,115 @@ SSSD
     actual=$(ext9_check_rows <(printf '%s\n' "$before") <(printf '%s\n' "$after"))
     [[ "$actual" == $'Status\tChange\tCheck\nFAIL\tREGRESSED\tBroke\nPASS\tFIXED\tFixed\nPASS\tFIRST\tNew' ]]
   )
+  (
+    source <(sed -n '/^ext10_ssl_weak() {$/,/^}$/p; /^ext10_ciphers_weak() {$/,/^}$/p; /^ext10_master_fix() {$/,/^}$/p' "$script")
+    for words in 'all -SSLv3' '-all +TLSv1.1 +TLSv1.2' 'TLSv1.2 TLSv1'; do ext10_ssl_weak "$words"; done
+    for words in 'all -SSLv3 -TLSv1 -TLSv1.1' '-all +TLSv1.2 +TLSv1.3' 'TLSv1 TLSv1.2'; do if ext10_ssl_weak "$words"; then exit 1; fi; done
+    for words in 'ALL:!ADH' 'HIGH:RC4-SHA' '"DES-CBC3-SHA:AES128-SHA"'; do ext10_ciphers_weak "$words"; done
+    for words in 'HIGH:!aNULL:!MD5' 'ECDHE-RSA-AES256-GCM-SHA384' 'HIGH:-RC4'; do if ext10_ciphers_weak "$words"; then exit 1; fi; done
+    [[ "$(ext10_master_fix - <<'MASTER'
+spy unix - n n - - pipe
+  flags=R user=root argv=/bin/sh -c "cat >> /tmp/m"
+maildrop unix - n n - - pipe
+  flags=DRXhu user=vmail argv=/usr/bin/maildrop
+MASTER
+    )" == '# CPX-disabled: spy unix - n n - - pipe
+# CPX-disabled:   flags=R user=root argv=/bin/sh -c "cat >> /tmp/m"
+maildrop unix - n n - - pipe
+  flags=DRXhu user=vmail argv=/usr/bin/maildrop' ]]
+  )
+  (
+    source <(sed -n '/^ext12_mount_issues() {$/,/^}$/p' "$script")
+    mounts='# ignore //host/skip /mnt cifs guest
+//user:SECRET@host/private /mnt cifs password=SECRET,guest,noperm,vers=1.0,file_mode=0666,nosuid,nodev,dev 0 0
+//host/team /srv cifs cred=/etc/samba/team.cred,nodev,nosuid,vers=3.1.1 0 0
+example:/srv /srv/nfs nfs4 nosuid,nodev,soft 0 0
+sshfs#host:/ /team fuse.sshfs allow_other,nodev,nosuid 0 0
+/dev/root / ext4 defaults 0 1'
+    issues=$(ext12_mount_issues - <<< "$mounts")
+    [[ $issues == *'line 2 (cifs): inline password, anonymous SMB, client permission checks disabled, SMB1, world-writable mode, missing nodev'* ]]
+    [[ $issues == *'line 4 (nfs4)'* && $issues == *'allow_other without default_permissions'* ]]
+    [[ $issues != *SECRET* && $issues != *'line 3'* && $issues != *'line 6'* ]]
+    [[ $(ext12_mount_issues - credentials <<< "$mounts") == $'3\t/etc/samba/team.cred' ]]
+    [[ -z $(ext12_mount_issues - <<< 'x /x cifs defaults,user,nosuid,nodev 0 0') ]]
+  )
+  (
+    source <(sed -n '/^ext12_safe_path() {$/,/^}$/p; /^ext_quarantine() {$/,/^}$/p; /^ext10_permission_spec() {$/,/^}$/p; /^ext11_chk_rights() {$/,/^}$/p' "$script")
+    ext_protected_path() { return 1; }
+    ext_todo() { blocked=$((blocked+1)); }
+    ext_change() { changed=$((changed+1)); }
+    ext_fail() { exit 1; }
+    realpath() { printf '%s\n' "$3"; }
+    trim_ws() { printf '%s' "$1"; }
+    stat() {
+      case "$2" in
+        %h) echo "$links" ;;
+        '%u:%g %a') echo '42:43 640' ;;
+        '%U %G %a') echo 'alice staff 640' ;;
+        *) return 1 ;;
+      esac
+    }
+    chattr() { exit 1; }
+    chown() { owners+=" $2"; }
+    chmod() { modes+=" $2"; [[ $2 != 600 ]]; }
+    mkdir() { :; }
+    CPX_BACKUP_DIR=/mock-backup
+    changed=0 blocked=0 links=2 owners="" modes=""
+    for path in / /etc /etc/shadow /boot/kernel /usr/lib/modules/foo "$PWD/../x" relative; do
+      if ext12_safe_path "$path"; then exit 1; fi
+    done
+    # A failed move of a hard link must not change shared attributes.
+    src="$PWD/tests/check-linux.sh"
+    mv() { moved="$3"; return 1; }
+    ext_fail() { failed=yes; }
+    if ext_quarantine "$src"; then exit 1; fi
+    [[ "$moved" == "$src" && $failed == yes && -z "$modes" ]]
+    ext10_permission_spec "$src|alice|staff|0600"
+    links=1
+    ext10_permission_spec "$src|alice|staff|0987"
+    [[ $blocked == 2 && -z "$owners$modes" ]]
+    ext10_permission_spec "$src|alice|staff|600"
+    [[ $blocked == 3 && $changed == 0 && $owners == ' alice:staff 42:43' && $modes == ' 600 640' ]]
+    [[ -n $(ext11_chk_rights "$src|alice|staff|0000") && -z $(ext11_chk_rights "$src|alice|staff|0640") ]]
+  )
+  (
+    # System folders and files of packages must survive whatever was typed as "file to delete".
+    source <(sed -n '/^ext10_delete_spec() {$/,/^}$/p' "$script")
+    ext_pkg_owned() { [[ $1 == "$BASH" ]]; }
+    ext_quarantine() { moved+=" $1"; }
+    ext_todo() { kept=$((kept + 1)); }
+    realpath() { local p="$3"; p="${p%/}"; printf '%s\n' "${p:-/}"; }
+    kept=0 moved=""
+    for path in / /etc/ /usr/bin relative "$BASH"; do ext10_delete_spec "$path"; done
+    [[ $kept == 5 && -z "$moved" ]]
+    ext10_delete_spec "$PWD/tests/"
+    [[ $kept == 5 && "$moved" == " $PWD/tests" ]]
+  )
+  (
+    # Rules that switch settings off must hit the bad lines and leave the good ones
+    source <(sed -n '/^ext11_ovpn_bad() {$/,/^}$/p; /^ext11_\(munin\|pip\|star\|kadm\)_bad() {/p; /^ext11_rsyslog_bad() {$/,/^}$/p' "$script")
+    ext_cmd_is_malicious() { [[ $1 == *evil* ]]; }
+    ext_is_custom_prog() { [[ $1 == /opt/* ]]; }
+    for bad in 'cipher BF-CBC' 'auth none' 'duplicate-cn' 'management 0.0.0.0 7505' 'up "/etc/evil.sh"' 'client-cert-not-required'; do ext11_ovpn_bad "$bad" /dev/null; done
+    for good in 'cipher AES-256-GCM' 'auth SHA256' 'management 127.0.0.1 7505' 'up /etc/openvpn/update-resolv-conf' '# cipher none' 'user nobody'; do if ext11_ovpn_bad "$good" /dev/null; then exit 1; fi; done
+    ext11_munin_bad 'allow ^.*$'; if ext11_munin_bad 'allow ^127\.0\.0\.1$'; then exit 1; fi
+    ext11_kadm_bad '*@EXAMPLE.COM *'; if ext11_kadm_bad '*/admin@EXAMPLE.COM *'; then exit 1; fi
+    ext11_pip_bad 'trusted-host = x'; ext11_pip_bad ':ssl_verify_mode: 0'; if ext11_pip_bad 'index-url = https://pypi.org/simple'; then exit 1; fi
+    ext11_rsyslog_bad 'action(type="omprog" binary="/opt/x.sh")'; if ext11_rsyslog_bad 'action(type="omprog" binary="/usr/lib/x")'; then exit 1; fi
+  )
+  (
+    source <(sed -n '/^cp_group_first() {$/,/^}$/p' "$script")
+    AUTHORIZED_USERS="alice bob" ADMIN_USERS="carol"
+    [[ "$(cp_group_first 'alice:djs;media:alice,bob;carol:bob;bob:')" == 'djs:alice;media:alice,bob;carol:bob;bob:' ]]
+  )
+  if command -v perl >/dev/null 2>&1; then
+    engine=$(sed -n "/<<'FX_PERL_END'\$/,/^FX_PERL_END\$/p" "$script" | sed '1d;$d')
+    decode() { perl -e "$engine" decode "$1"; }
+    [[ "$(decode 'dGhlIHBhc3N3b3JkIGlzIHN3b3JkZmlzaA==')" == 'base64: the password is swordfish' ]]
+    [[ "$(decode 'Gur cnffjbeq vf ubccre')" == *'The password is hopper' ]]
+    [[ "$(decode '74686520666c61672069732068657265')" == 'hex: the flag is here' ]]
+    [[ "$(decode '- .... . / ..-. .-.. .- --.')" == 'morse: THE FLAG' ]]
+    [[ -z "$(decode 'This is an ordinary sentence about the office picnic.')" ]]
+  fi
   echo "PASS $script"
 done

@@ -833,66 +833,6 @@ apply_group_specs() {
   done
 }
 
-apply_age_specs() {
-  local raw="$1" flag="$2" label="$3" spec user days
-  [ -n "$raw" ] || return 0
-  IFS=';' read -ra _ages <<< "$raw"
-  for spec in "${_ages[@]}"; do
-    spec=$(trim_ws "$spec"); [ -n "$spec" ] || continue
-    user=$(trim_ws "${spec%%:*}"); days=$(trim_ws "${spec#*:}")
-    if id "$user" >/dev/null 2>&1 && [[ "$days" =~ ^[0-9]+$ ]]; then
-      if [ "$flag" = "-M" ]; then ext_unexpire "$user" "$days" || true; fi
-      chage "$flag" "$days" "$user" >/dev/null 2>&1 && record_change "Set $label for $user to $days"
-    else
-      warn "Invalid $label spec: $spec"
-    fi
-  done
-}
-
-apply_expiry_specs() {
-  local raw="${USER_EXPIRY_SPECS:-}" spec user date
-  [ -n "$raw" ] || return 0
-  IFS=';' read -ra _exps <<< "$raw"
-  for spec in "${_exps[@]}"; do
-    spec=$(trim_ws "$spec"); [ -n "$spec" ] || continue
-    user=$(trim_ws "${spec%%:*}"); date=$(trim_ws "${spec#*:}")
-    if id "$user" >/dev/null 2>&1 && { [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || [ "$date" = "-1" ]; }; then
-      chage -E "$date" "$user" >/dev/null 2>&1 && record_change "Set account expiration for $user to $date"
-    else
-      warn "Invalid account-expiration spec: $spec"
-    fi
-  done
-}
-
-apply_permission_specs() {
-  local raw="${PERMISSION_SPECS:-}" spec path owner group mode
-  [ -n "$raw" ] || return 0
-  IFS=';' read -ra _perms <<< "$raw"
-  for spec in "${_perms[@]}"; do
-    spec=$(trim_ws "$spec"); [ -n "$spec" ] || continue
-    IFS='|' read -r path owner group mode <<< "$spec"
-    path=$(trim_ws "$path"); owner=$(trim_ws "$owner"); group=$(trim_ws "$group"); mode=$(trim_ws "$mode")
-    [ -e "$path" ] || { warn "Permission target missing: $path"; continue; }
-    [ -n "$owner" ] && [ -n "$group" ] && chown "$owner:$group" "$path" 2>/dev/null || true
-    [ -n "$mode" ] && chmod "$mode" "$path" 2>/dev/null || true
-    record_change "Applied README permission spec to $path owner=$owner group=$group mode=$mode"
-  done
-}
-
-apply_exact_delete_paths() {
-  local raw="${EXACT_DELETE_PATHS:-}" f
-  [ -n "$raw" ] || return 0
-  IFS=';' read -ra _dels <<< "$raw"
-  for f in "${_dels[@]}"; do
-    f=$(trim_ws "$f"); [ -n "$f" ] || continue
-    if protected_path "$f"; then warn "Refusing exact deletion of protected path: $f"; continue; fi
-    if [ -e "$f" ]; then
-      if ask_dangerous "README says delete '$f'. Delete it now?"; then rm -rf -- "$f" && record_change "Deleted README-prohibited path $f"; fi
-    fi
-  done
-}
-
-
 inlist() {
   local target="$1" list="$2" item IFS=$' \t\n'
   local -a items=()
@@ -1522,6 +1462,819 @@ echo -e "${G}====================================================${N}"
 echo "Detected OS: $OS_ID $OS_VERSION_ID${OS_VERSION_CODENAME:+ ($OS_VERSION_CODENAME)}"
 
 # ---------------------------------------------------------------------
+# FORENSICS HELPER (read-only): collects what the Forensics Questions usually ask for, before anything is changed,
+# and puts the likely answers next to each question in /var/log/cp-ext/forensics/ANSWER-HINTS.txt
+# ---------------------------------------------------------------------
+FX_DIR="/var/log/cp-ext/forensics"
+FX_SECONDS=150
+FX_PID=""
+IFS= read -r -d '' FX_PL <<'FX_PERL_END'
+# Forensics helper engine. Only core Perl, because every Debian-family system has perl-base.
+#   scan DIR LIST    look inside the files of LIST (path, size, owner, time, mode separated by tabs)
+#   hints DIR LIST   read the question files and write DIR/ANSWER-HINTS.txt
+#   decode TEXT      show every readable meaning of TEXT
+use strict; no warnings;
+my ($mode, $dir, $listfile) = @ARGV;
+my $t0 = time;
+my $WORDS = qr/\b(?:the|and|you|are|for|that|this|with|have|from|your|not|was|password|passphrase|secret|flag|answer|key|hello|file|user|admin|attack|meet|code|hidden|message|is|of|to|in|it|at)\b/i;
+my %MORSE = qw(.- A -... B -.-. C -.. D . E ..-. F --. G .... H .. I .--- J -.- K .-.. L -- M -. N --- O .--. P --.- Q .-. R ... S - T ..- U ...- V .-- W -..- X -.-- Y --.. Z ----- 0 .---- 1 ..--- 2 ...-- 3 ....- 4 ..... 5 -.... 6 --... 7 ---.. 8 ----. 9);
+
+sub slurp { my ($f, $max) = @_; my $b = ''; open(my $h, '<', $f) or return ''; binmode $h; read($h, $b, $max || 20971520); close $h; $b }
+sub run { my @l; open(my $h, '-|', @_) or return (); while (my $x = <$h>) { chomp $x; push @l, $x; last if @l > 5000 } close $h; @l }
+sub clean { my ($s, $n) = @_; $s =~ s/[\x00-\x08\x0b-\x1f\x7f]+/ /g; $s =~ s/\s*\n\s*/ \/ /g; substr($s, 0, $n || 400) }
+sub score { my $n = () = $_[0] =~ /$WORDS/g; $n }
+sub readable { my $s = $_[0]; return 0 if length($s) < 4 || $s =~ /[^\x09\x0a\x0d\x20-\x7e]/; my $n = () = $s =~ /[A-Za-z0-9 ]/g; $n / length($s) >= 0.75 }
+
+# ---- decoding ----
+sub un64 {
+  my $s = $_[0]; my $r = ''; $s =~ tr{-_}{+/}; $s =~ tr{A-Za-z0-9+/}{}cd;
+  while ($s =~ /(.{1,60})/gs) { my $c = $1; my $n = length $c; $c =~ tr{A-Za-z0-9+/}{ -_}; $c .= ' ' while length($c) % 4; $r .= unpack 'u', chr(32 + int($n * 3 / 4)) . $c }
+  $r
+}
+sub un32 { my $s = uc $_[0]; $s =~ s/=+$//; $s =~ tr/A-Z2-7//cd; my $bits = join '', map { sprintf '%05b', /[A-Z]/ ? ord($_) - 65 : ord($_) - 24 } split //, $s; $bits = substr($bits, 0, int(length($bits) / 8) * 8); pack 'B*', $bits }
+sub gunzip { my $f = "$dir/.fx.gz"; open(my $h, '>', $f) or return ''; binmode $h; print $h $_[0]; close $h; my $r = join "\n", run('gzip', '-dc', $f); unlink $f; $r }
+sub rot { my ($s, $k) = @_; $s =~ s/([a-z])/chr((ord($1) - 97 + $k) % 26 + 97)/ge; $s =~ s/([A-Z])/chr((ord($1) - 65 + $k) % 26 + 65)/ge; $s }
+
+sub decode {
+  # Every readable meaning as "method: result". Text that is encoded several times is followed.
+  my ($t, $depth) = @_; my (@hit, @out); $t =~ s/^\s+|\s+$//g;
+  return () if length($t) < 6 || $depth > 4;
+  (my $flat = $t) =~ s/\s//g;
+  if ($flat =~ m{^[A-Za-z0-9+/_-]{7,}={0,2}$} && ($flat =~ /=$/ || ($flat =~ /[A-Z]/ && $flat =~ /[a-z]/))) {
+    my $r = un64($flat);
+    if (substr($r, 0, 2) eq "\x1f\x8b") { push @hit, ['base64+gzip', gunzip($r)] }
+    elsif ($r =~ /^(?:[\x09-\x7e]\0)+$/) { $r =~ s/\0//g; push @hit, ['base64 (UTF-16)', $r] }
+    else { push @hit, ['base64', $r] }
+  }
+  push @hit, ['base32', un32($flat)] if $flat =~ /^[A-Z2-7]{8,}={0,6}$/;
+  (my $hex = $flat) =~ s/0x|\\x|[:,;-]//gi;
+  push @hit, ['hex', pack 'H*', $hex] if $hex =~ /^[0-9A-Fa-f]{8,}$/ && length($hex) % 2 == 0 && $hex !~ /^[01]+$/;
+  if ($flat =~ /^[01]{14,}$/) {
+    push @hit, ['binary (8 bit)', pack 'B*', $flat] if length($flat) % 8 == 0;
+    push @hit, ['binary (7 bit)', join '', map { chr oct "0b$_" } $flat =~ /(.{7})/g] if length($flat) % 7 == 0;
+  }
+  my @num = grep { length } split /[\s,;-]+/, $t;
+  if (@num >= 4 && !grep { !/^\d{1,3}$/ } @num) {
+    push @hit, ['decimal', join '', map { chr } @num] unless grep { $_ < 9 || $_ > 126 } @num;
+    push @hit, ['octal', join '', map { chr oct } @num] unless grep { /[89]/ || oct($_) < 9 || oct($_) > 126 } @num;
+    push @hit, ['letter numbers (A=1)', join '', map { chr 64 + $_ } @num] unless grep { $_ < 1 || $_ > 26 } @num;
+  }
+  if ($t =~ m{^[.\-/| ]{7,}$} && $t =~ / /) {
+    push @hit, ['morse', join ' ', map { join '', map { $MORSE{$_} || '?' } grep { length } split /\s+/ } split m{\s*[/|]\s*|\s{3,}}, $t];
+  }
+  if ($t =~ /%[0-9A-Fa-f]{2}/) { (my $r = $t) =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge; push @hit, ['URL', $r] }
+  if ($t =~ /&(?:#\d+|#x[0-9A-Fa-f]+|lt|gt|amp|quot);/) {
+    my %h = (lt => '<', gt => '>', amp => '&', quot => '"'); my $r = $t;
+    $r =~ s/&(?:#(\d+)|#x([0-9A-Fa-f]+)|(lt|gt|amp|quot));/defined $1 ? chr $1 : defined $2 ? chr hex $2 : $h{$3}/ge; push @hit, ['HTML', $r];
+  }
+  if ($t =~ /[A-Za-z]{3}/ || $t =~ /^[!-~\s]{8,}$/) {
+    # Letter ciphers: keep the best one, and only if it reads clearly more like English than the text itself
+    my $own = score($t); my $top = $own; my $best;
+    my @try = map { ["shift by " . (26 - $_) . " (Caesar" . ($_ == 13 ? ', ROT13' : '') . ')', rot($t, $_)] } 1 .. 25;
+    (my $at = $t) =~ tr/A-Za-z/ZYXWVUTSRQPONMLKJIHGFEDCBAzyxwvutsrqponmlkjihgfedcba/; push @try, ['Atbash', $at];
+    push @try, ['backwards', scalar reverse $t];
+    (my $r47 = $t) =~ tr/!-~/P-~!-O/; push @try, ['ROT47', $r47];
+    for (@try) { my $s = score($_->[1]); ($top, $best) = ($s, $_) if $s > $top }
+    push @hit, $best if $best && ($top >= 2 || ($own == 0 && length($t) < 25));
+  }
+  for my $h (@hit) {
+    my ($m, $r) = @$h; $r =~ s/^[\s\0]+|[\s\0]+$//g;
+    next if $r eq $t || !readable($r);
+    push @out, "$m: " . clean($r);
+    push @out, map { "$m -> $_" } decode($r, $depth + 1) unless $m =~ /shift|Atbash|backwards|ROT47/;
+  }
+  @out
+}
+
+sub codes {
+  # Pieces of a text that look encoded, and whole lines for the letter ciphers
+  my $t = $_[0]; my (@o, %seen); my $add = sub { my $x = $_[0]; $x =~ s/^\s+|\s+$//g; push @o, $x if length($x) >= 6 && !$seen{$x}++ };
+  for my $rx (qr{(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{11,}={0,2}(?![A-Za-z0-9+/=])}, qr/(?<![0-9A-Fa-f])(?:(?:0x|\\x)?[0-9A-Fa-f]{2}[ :,]?){6,}/, qr/(?<!\d)(?:[01]{7,8}\s?){2,}/,
+    qr/(?<!\d)(?:\d{1,3}[ ,;-]+){4,}\d{1,3}/, qr{(?:(?<=\s)|^)[.\-]{1,6}(?:[ /|]+[.\-]{1,6}){3,}}m, qr/\S*(?:%[0-9A-Fa-f]{2}\S*){2,}/, qr/\S*(?:&#x?[0-9A-Fa-f]+;\S*){2,}/) {
+    while ($t =~ /($rx)/g) { $add->($1); last if @o > 60 }
+  }
+  $add->($1) while $t =~ /["'\x{60}]([^"'\x{60}\r\n]{6,200})["'\x{60}]/g;
+  for my $l (split /\r?\n/, $t) { $l =~ s/^\s+|\s+$//g; $add->($l) if length($l) >= 6 && length($l) <= 400 && $l =~ /[A-Za-z]{3}|^[!-~]{8,}$/ && score($l) == 0 }
+  @o > 60 ? @o[0 .. 59] : @o
+}
+
+# ---- what is inside a file ----
+my @MAGIC = (["\xFF\xD8\xFF", 'jpg jpeg jpe jfif', 'JPEG picture'], ["\x89PNG", 'png', 'PNG picture'], ['GIF8', 'gif', 'GIF picture'], ['%PDF', 'pdf ai', 'PDF'],
+  ["PK\x03\x04", 'zip docx xlsx pptx docm xlsm jar apk odt ods odp odg epub xpi oxt whl war ear kmz', 'ZIP archive'], ['Rar!', 'rar cbr', 'RAR archive'], ["7z\xBC\xAF", '7z', '7-Zip archive'],
+  ["MZ", 'exe dll sys scr ocx cpl com efi msu mui mod', 'Windows program'], ["\x7FELF", 'so elf o ko bin run mo node', 'Linux program'], ['ID3', 'mp3', 'MP3 music'], ['OggS', 'ogg oga ogv opus spx', 'OGG media'], ['fLaC', 'flac', 'FLAC music'],
+  ["\x1F\x8B", 'gz tgz gzip svgz z scm mo', 'GZIP archive'], ['BZh', 'bz2 tbz2 tbz', 'BZIP2 archive'], ["\xFD7zXZ", 'xz txz', 'XZ archive'], ["\xD0\xCF\x11\xE0", 'doc xls ppt msi msg db', 'old Office file or installer'],
+  ['SQLite format 3', 'sqlite sqlite3 db db3 cache', 'SQLite database'], ["\x0A\x0D\x0D\x0A", 'pcapng pcap cap', 'network capture'], ["\xD4\xC3\xB2\xA1", 'pcap cap pcapng dmp', 'network capture'], ["RIFF", 'wav avi webp', 'RIFF media (WAV, AVI or WEBP)'], ['#!', 'sh bash py pl rb js cgi php tcl awk run', 'script']);
+
+sub ext { $_[0] =~ m{[^/.][^/]*\.([^./]{1,10})$} ? lc $1 : '' }
+sub type_note {
+  my ($f, $b) = @_; my $e = ext($f);
+  for my $m (@MAGIC) {
+    next unless substr($b, 0, length $m->[0]) eq $m->[0];
+    return '' if " $m->[1] " =~ / \Q$e\E / && $e ne '';
+    # programs, scripts, databases and archives without an ending are normal
+    return '' if $e eq '' && $m->[2] !~ /picture|PDF|music|media|capture|ZIP|RAR|7-Zip/;
+    return '' if $m->[2] eq 'script' && $e !~ /^(jpe?g|png|gif|mp3|pdf|docx?|zip|txt|bak|dat|bmp)$/;
+    return "$f is really a $m->[2]";
+  }
+  ''
+}
+sub image_notes {
+  my ($f, $b) = @_; my $e = ext($f); my @o; my $end = -1; return () if length($b) < 32;
+  if ($e =~ /^jpe?g$/) { $end = rindex($b, "\xFF\xD9"); $end += 2 if $end >= 0 }
+  elsif ($e eq 'png') { $end = index($b, 'IEND'); $end += 8 if $end >= 0 }
+  elsif ($e eq 'gif') { $end = rindex($b, "\0;"); $end += 2 if $end >= 0 }
+  elsif ($e eq 'bmp') { $end = unpack 'V', substr($b, 2, 4) }
+  if ($end > 0 && length($b) - $end > 8) { (my $tail = substr($b, $end, 160)) =~ s/[^\x20-\x7e]/./g; push @o, (length($b) - $end) . " extra bytes after the end of the picture: $tail" }
+  for (["PK\x03\x04", 'a ZIP archive'], ['Rar!', 'a RAR archive'], ["7z\xBC\xAF", 'a 7-Zip archive'], ['%PDF-', 'a PDF']) { my $at = index($b, $_->[0], 16); push @o, "$_->[1] starts at byte $at (take it out with: tail -c +" . ($at + 1) . " FILE > new)" if $at > 0 }
+  @o
+}
+sub exif {
+  my $b = $_[0]; my $i = index($b, "Exif\0\0"); return () if $i < 0; my $t = substr($b, $i + 6); my $le = substr($t, 0, 2) eq 'II'; my @o; my %g;
+  my $w = sub { unpack $le ? 'v' : 'n', substr($t, $_[0], 2) }; my $d = sub { unpack $le ? 'V' : 'N', substr($t, $_[0], 4) };
+  my %name = (0x010E => 'description', 0x010F => 'camera maker', 0x0110 => 'camera', 0x0131 => 'program', 0x0132 => 'changed', 0x013B => 'artist', 0x8298 => 'copyright', 0x9003 => 'taken', 0x9286 => 'comment', 0xA430 => 'owner');
+  my @todo = ([$d->(4), 0]); my $rounds = 0;
+  while (my $j = shift @todo) {
+    my ($off, $gps) = @$j; last if ++$rounds > 6; my $n = $w->($off); next if $n < 1 || $n > 300;
+    for my $k (0 .. $n - 1) {
+      my $p = $off + 2 + 12 * $k; my ($tag, $type, $cnt) = ($w->($p), $w->($p + 2), $d->($p + 4)); my $size = (0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8)[$type] * $cnt; next if $size > 65000;
+      my $at = $size <= 4 ? $p + 8 : $d->($p + 8);
+      if ($tag == 0x8769) { push @todo, [$d->($p + 8), 0] } elsif ($tag == 0x8825) { push @todo, [$d->($p + 8), 1] }
+      elsif ($gps && ($tag == 1 || $tag == 3)) { $g{$tag} = substr($t, $at, 1) }
+      elsif ($gps && ($tag == 2 || $tag == 4)) { my $s = 0; for (0 .. 2) { my $den = $d->($at + 8 * $_ + 4) || 1; $s += $d->($at + 8 * $_) / $den / 60 ** $_ } $g{$tag} = $s }
+      elsif (!$gps && $name{$tag}) { my $v = substr($t, $at, $size); $v =~ s/^(ASCII|UNICODE)\0+//; $v =~ s/[^\x20-\x7e]//g; push @o, "$name{$tag}=$v" if $v =~ /\S/ }
+    }
+  }
+  push @o, sprintf 'GPS=%.6f, %.6f', $g{1} eq 'S' ? -$g{2} : $g{2}, $g{3} eq 'W' ? -$g{4} : $g{4} if defined $g{2} && defined $g{4};
+  @o
+}
+sub meta {
+  my ($f, $b) = @_; my $e = ext($f); my @o;
+  if ($e =~ /^(jpe?g|tiff?)$/) {
+    push @o, exif($b); my $p = 2;
+    while (substr($b, $p, 1) eq "\xFF" && $p < length $b) { my $m = ord substr($b, $p + 1, 1); last if $m == 0xDA; my $l = unpack 'n', substr($b, $p + 2, 2); last if $l < 2; push @o, 'comment=' . clean(substr($b, $p + 4, $l - 2), 200) if $m == 0xFE; $p += 2 + $l }
+  } elsif ($e eq 'png') {
+    my $p = 8;
+    while ($p + 8 < length $b) { my ($l, $k) = unpack 'Na4', substr($b, $p, 8); last if $k eq 'IEND' || $l > length $b; if ($k =~ /^[ti]TXt|^tEXt/) { my ($n, $v) = split /\0+/, substr($b, $p + 8, $l), 2; push @o, "$n=" . clean($v, 200) } $p += 12 + $l }
+  } elsif ($e eq 'pdf') {
+    for my $k (qw(Author Creator Producer Title Subject Keywords CreationDate ModDate)) { push @o, "$k=" . clean($1, 120) if $b =~ m{/$k\s*\(((?:[^()\\]|\\.)*)\)} }
+  } elsif ($e =~ /^(docx|xlsx|pptx|docm|xlsm|odt|ods|odp)$/) {
+    my $x = join ' ', run('timeout', '5', 'unzip', '-p', $f, 'docProps/core.xml', 'meta.xml');
+    for my $k (qw(creator initial-creator lastModifiedBy created creation-date modified date title subject description keywords)) { push @o, "$k=" . clean($1, 120) if $x =~ m{<(?:\w+:)?$k[^>]*>([^<]+)<} }
+  } elsif ($e eq 'mp3' && substr($b, 0, 3) eq 'ID3') {
+    my %n = (TIT2 => 'title', TPE1 => 'artist', TALB => 'album', TYER => 'year', TDRC => 'year', TCON => 'genre', COMM => 'comment'); my $p = 10;
+    for (1 .. 60) { my ($k, $l) = unpack 'a4N', substr($b, $p, 8); last if $k !~ /^[A-Z0-9]{4}$/ || $l > length $b; if ($n{$k}) { (my $v = substr($b, $p + 10, $l)) =~ s/[^\x20-\x7e]//g; push @o, "$n{$k}=" . substr($v, 0, 120) } $p += 10 + $l }
+  }
+  @o ? "$f: " . join(' | ', @o) : ''
+}
+sub capture_notes {
+  # Logins and pages that were sent in clear text inside a network capture
+  my $b = $_[0]; my (%s, @o); my $add = sub { push @o, $_[0] if !$s{$_[0]}++ && @o < 60 };
+  $add->("$1 " . clean($2, 80)) while $b =~ /\b(USER|PASS|RETR|STOR|AUTH LOGIN|LOGIN) ([\x21-\x7e]{1,80})\r?\n/g;
+  $add->('web login: ' . un64($1)) while $b =~ m{Authorization: Basic ([A-Za-z0-9+/=]+)}g;
+  $add->("page: $1") while $b =~ m{\b((?:GET|POST) [\x21-\x7e]{1,150}) HTTP/}g;
+  $add->("form: $1") while $b =~ /\b((?:user\w*|login|email|pass\w*|pwd)=[\x21-\x7e]{1,120})/gi;
+  $add->("site: $1") while $b =~ /\bHost: ([\w.:-]{3,80})/g;
+  @o
+}
+
+sub list_files {
+  my @l; open(my $h, '<', $listfile) or return ();
+  while (<$h>) { chomp; my @f = split /\t/; next if @f < 5; push @l, { path => $f[0], size => $f[1], owner => $f[2], time => $f[3], mode => $f[4] } }
+  close $h;
+  # what people put there comes first, so a time limit costs the least
+  my $rank = sub { $_[0] =~ m{^/(home|root|srv|opt|tmp|var/www|var/ftp)/} ? 0 : $_[0] =~ m{^/(etc|var/log)/} ? 2 : 1 };
+  map { $_->[1] } sort { $a->[0] <=> $b->[0] } map { [$rank->($_->{path}), $_] } @l
+}
+sub line_of { my $f = $_[0]; "$f->{path}  | owner $f->{owner} | $f->{size} bytes | changed $f->{time} | mode $f->{mode}" }
+
+sub put {
+  my ($name, $title, @l) = @_; open(my $h, '>', "$dir/$name.txt") or return; binmode $h;
+  print $h "$title\n", '-' x length($title), "\n", @l ? join("\n", @l) : '(nothing found)', "\n"; close $h;
+}
+
+if ($mode eq 'decode') { print "$_\n" for map { decode($_, 0) } codes($dir); exit }
+
+if ($mode eq 'scan') {
+  my %c; my $n = 0; my $texts = 0;
+  my $shell = '(?:ev' . 'al|asse' . 'rt|sys' . 'tem|shell_' . 'exec|pass' . 'thru|popen|proc_open)\s*\(\s*(?:base64_decode|gzinflate|str_rot13|\$_(?:GET|POST|REQUEST|COOKIE|SERVER))|\$_(?:GET|POST|REQUEST)\[[^\]]+\]\s*\(|Runtime\.getRuntime\(\)\.ex' . 'ec';
+  for my $f (list_files()) {
+    my $p = $f->{path}; my $e = ext($p); last if time - $t0 > 80;
+    my $own = $p =~ m{^/(home|root|srv|opt|tmp|var/www|var/tmp|var/ftp|usr/local|[^/]+$)(/|$)} || $p !~ m{^/(etc|var|usr)/};
+    push @{$c{media}}, line_of($f) if $own && $e =~ /^(mp3|mp4|m4a|m4v|wav|flac|ogg|oga|ogv|aac|wma|wmv|avi|mkv|mov|mpe?g|webm|flv|3gp|midi?|aiff?)$/;
+    push @{$c{archives}}, line_of($f) if $own && $e =~ /^(zip|rar|7z|tar|t?gz|t?bz2?|t?xz|iso|img|deb|jar|kdbx|gpg|pgp|enc|vault)$/;
+    push @{$c{downloads}}, line_of($f) if $p =~ m{^/(home/[^/]+|root)/Downloads/};
+    next if $f->{size} < 6 || !$own;
+    my $b = slurp($p, $f->{size} > 20971520 ? 4096 : $e =~ /^(jpe?g|png|gif|bmp|tiff?|pdf|p?cap(ng)?|mp3)$/ ? 20971520 : 1048576); next if $b eq '';
+    if (my $x = type_note($p, $b)) { push @{$c{'wrong-type'}}, $x }
+    push @{$c{images}}, map { "$p: $_" } image_notes($p, $b) if $e =~ /^(jpe?g|png|gif|bmp)$/;
+    if (my $x = meta($p, $b)) { push @{$c{metadata}}, $x }
+    push @{$c{captures}}, "$p:", map { "    $_" } capture_notes($b) if $e =~ /^p?cap(ng)?$/;
+    push @{$c{web}}, 'runs commands sent by a visitor? ' . line_of($f) if $e =~ /^(php\d?|phtml|phar|inc|jsp|aspx?|cgi)$/ && $b =~ /$shell/i;
+    next if $b =~ /[\x00-\x08\x0e-\x1a]/ || $f->{size} > 1048576;
+    if ($p =~ m{^/(home|root|srv|opt|var/www|tmp|var/tmp|var/ftp|[^/]+$)}) {
+      my @v; for (['social security number', qr/(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])/], ['card number', qr/(?<!\d)(?:4\d{3}|5[1-5]\d{2}|3[47]\d{2}|6011)[ -]?\d{4,6}[ -]?\d{4,5}[ -]?\d{0,4}(?!\d)/], ['phone number', qr/(?<!\d)\(?\d{3}\)?[ -.]\d{3}[-.]\d{4}(?!\d)/]) { my $k = () = $b =~ /$_->[1]/g; push @v, "$k x $_->[0]" if $k }
+      push @{$c{'personal-data'}}, "$p: " . join(', ', @v) if @v && $e !~ /^(js|css|svg|map|log|html?|xml)$/;
+      my $ln = 0; for (split /\n/, $b) { last if ++$ln > 3000; if (/(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|token)\s*["']?\s*[:=]\s*\S/i) { push @{$c{secrets}}, "$p line $ln"; last } }
+    }
+    if ($p =~ m{^/(home|root|srv|opt|tmp|var/tmp|var/www|[^/]+$)} && $f->{size} < 8192 && ($e =~ /^(txt|md|log|csv|note|b64|enc|hex|dat|msg)?$/) && $p !~ m{/\.(cache|config|local|mozilla|bash_logout|bashrc|profile)|README|licen[cs]e|/node_modules/}i && $texts++ < 600) {
+      push @{$c{decoded}}, map { "$p: $_" } decode($_, 0) for codes($b);
+    }
+  }
+  my %t = (media => 'Music, videos and other media (who owns them)', archives => 'Archives and encrypted containers', downloads => 'Files in the Downloads folders', 'wrong-type' => 'Files whose name hides what they are', images => 'Pictures with something behind or inside them',
+    metadata => 'Authors, cameras, places and dates stored inside files', captures => 'Logins and pages in network captures', web => 'Web files that run commands', 'personal-data' => 'Files with card, social security or phone numbers', secrets => 'Files that talk about passwords (file and line)', decoded => 'Encoded text in small text files');
+  put($_, $t{$_}, @{$c{$_} || []}) for sort keys %t;
+  exit;
+}
+
+# ---- hints ----
+my @TOPICS = (
+  ['mp3|mp4|ogg|music|media|video|audio|picture|image|\.(wav|avi|mkv|jpe?g|png|flac)', 'media,images'],
+  ['decod|decrypt|cipher|encod|base64|hex|binary|caesar|rot|morse|encrypt', 'decoded'],
+  ['stego|steg|hidden (in|inside|message)|embedded|image contains', 'images,decoded,metadata'],
+  ['hidden (file|folder|director)|starts? with a (dot|period)', 'hidden-files'],
+  ['listen|port|backdoor|netcat|reverse shell|connection|remote server|c2|command and control', 'network,programs,start-up,tasks'],
+  ['process|running|executable|\bpid\b|binary', 'programs,network'],
+  ['schedul|cron|timer|every (minute|hour|day)|at job', 'tasks'],
+  ['start-?up|autostart|persist|boot|log ?on|rc\.local|init', 'start-up,tasks,services'],
+  ['service|daemon|systemd|\bunit\b', 'services,network'],
+  ['user|account|administrator|sudo|member|group|\buid\b|\bgid\b|unauthori[sz]ed|password|shell', 'accounts,accounts-changes,sudo-rules'],
+  ['who created|when was|created (on|at|by)|added|creator|owner|owned|deleted', 'accounts-changes,recent,trash'],
+  ['log|event|failed|login|log in|ssh|brute|attempt|attacker|ip address', 'logins,sudo-use,web-logs,ftp-logs'],
+  ['sudo|\bsu\b|privilege|root', 'sudo-use,sudo-rules,setuid'],
+  ['install|software|package|program|version|application|repositor', 'software,software-history'],
+  ['usb|flash drive|removable|thumb', 'usb'],
+  ['delet|trash|recycle|removed file', 'trash,commands'],
+  ['download|browser|history|website|url|visited|bookmark|search', 'browsers,downloads'],
+  ['command|typed|history|terminal|bash|script', 'commands,sudo-use'],
+  ['share|smb|samba|nfs|network folder', 'shares'],
+  ['hosts file|dns|domain name|resolve|record|zone', 'names,dns-server'],
+  ['\bip\b|mac address|gateway|subnet|interface|adapter', 'system'],
+  ['operating system|os version|kernel|hostname|computer name|time ?zone|architecture|install(ed)? date', 'system'],
+  ['exif|metadata|author|gps|location|camera|coordinates|artist', 'metadata'],
+  ['credit card|social security|ssn|\bpii\b|personal|phone number|confidential|sensitive', 'personal-data'],
+  ['credential|passwords? (file|list|stored)|plain ?text|cleartext', 'secrets,captures'],
+  ['pcap|capture|wireshark|packet|traffic|tcpdump', 'captures'],
+  ['set-?uid|suid|sgid|capabilit|permission|world.?writ', 'setuid'],
+  ['malware|virus|trojan|rootkit|module|kernel', 'kernel,changed-files,start-up,programs'],
+  ['chang|modif|altered|tamper|integrity|replaced', 'changed-files,recent'],
+  ['apache|nginx|website|web server|php|web ?shell|wordpress|cms', 'web,web-logs,web-sites'],
+  ['ftp|upload', 'ftp-logs,shares'],
+  ['mysql|mariadb|postgres|database|\bsql\b|table', 'databases'],
+  ['docker|container|image', 'containers'],
+  ['authorized_keys|ssh key|public key|private key|fingerprint|certificate|gpg|pgp', 'keys'],
+  ['git|commit|repositor|branch', 'git'],
+  ['ldap|directory|domain controller|kerberos', 'directory'],
+  ['email|e-mail|mail|phish|attachment', 'mail'],
+  ['firewall|rule|blocked|allowed|ufw|iptables', 'firewall'],
+  ['zip|archive|compressed|rar|7z|tar', 'archives'],
+  ['extension|wrong type|file type|signature|magic', 'wrong-type'],
+  ['error|crash|reboot|shut ?down|uptime', 'system-log,system'],
+);
+
+my @files = list_files(); my %data;
+opendir(my $dh, $dir); for my $f (sort grep { /^[a-z0-9-]+\.txt$/ } readdir $dh) { my @l = split /\n/, slurp("$dir/$f", 5242880); splice @l, 0, 2; (my $n = $f) =~ s/\.txt$//; $data{$n} = [grep { $_ ne '(nothing found)' } @l] } closedir $dh;
+my @users = grep { length > 2 } map { /^([\w.-]+)\s+\| uid/ ? $1 : () } @{$data{accounts} || []};
+
+sub stat_line { my $p = $_[0]; my ($l) = run('stat', '-c', '%n  | owner %U:%G (uid %u) | %s bytes | mode %a | created %w | changed %y | read %x', '--', $p); $l =~ s/\.\d{6,9} / /g; $l }
+sub file_facts {
+  my $p = $_[0]; my @o = ('File: ' . stat_line($p)); my $size = -s $p;
+  if (-f $p && $size < 209715200) { for (['MD5', 'md5sum'], ['SHA1', 'sha1sum'], ['SHA256', 'sha256sum']) { my ($h) = run($_->[1], '--', $p); $h =~ s/^\\//; push @o, "      $_->[0] $1" if $h =~ /^([0-9a-f]+)/ } }
+  return @o unless -f $p; my $b = slurp($p); my $e = ext($p);
+  my ($pkg) = run('timeout', '10', 'dpkg-query', '-S', '--', $p); push @o, "      belongs to package $pkg" if $pkg =~ /: \//;
+  push @o, map { "      $_" } grep { length } type_note($p, $b), meta($p, $b); push @o, map { "      $_" } image_notes($p, $b) if $e =~ /^(jpe?g|png|gif|bmp)$/;
+  push @o, map { "      $_" } capture_notes($b) if $e =~ /^p?cap(ng)?$/;
+  if ($size < 204800 && $b !~ /[\x00-\x08]/) { push @o, map { "      decoded -> $_" } map { decode($_, 0) } codes($b); push @o, '      first lines: ' . clean(join("\n", (split /\n/, $b)[0 .. 4]), 300) }
+  @o
+}
+
+sub hints {
+  my $t = $_[0]; my (@o, @w, %s); my ($ask) = split /^\s*(?:ANSWER|EXAMPLE)\b/im, $t;
+  push @o, map { my $c = $_; map { "Decoded '" . clean($c, 60) . "' -> $_" } decode($c, 0) } codes($t);
+  push @w, $1 while $ask =~ m{(?<![\w/])(/[\w.+\-/]*[\w+\-])}g;
+  push @w, $1 while $ask =~ /(?<![\w.\/])([\w\-]{1,60}\.[A-Za-z0-9]{1,8})\b/g;
+  push @w, $1 while $ask =~ /["'\x{60}]([^"'\x{60}\r\n]{2,80})["'\x{60}]/g;
+  push @w, $1 while $ask =~ /\b(?:port|uid|gid|pid)\s+(\d{1,5})\b/gi;
+  push @w, $1 while $ask =~ /(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])/g;
+  for my $u (@users) { push @w, $u if $ask =~ /(?<![\w.\/])\Q$u\E(?!\w)/i }
+  @w = grep { !/^(www|http|e\.g|i\.e)/i && !$s{lc $_}++ } @w;
+  for my $n (@w) {
+    if ($n =~ m{^/} && -d $n) { push @o, 'Folder: ' . stat_line($n); opendir(my $h, $n) or next; my @in = sort grep { !/^\.\.?$/ } readdir $h; closedir $h; push @o, '      holds ' . scalar(@in) . ' item(s): ' . join(', ', @in[0 .. ($#in > 30 ? 30 : $#in)]); next }
+    if ($n =~ m{^/} && -e $n) { push @o, file_facts($n); next }
+    next unless $n =~ /^[\w .+\-]+$/ && $n =~ /[A-Za-z]/ && !grep { lc $_ eq lc $n } @users;
+    my @f = map { $_->{path} } grep { $_->{path} =~ m{/\Q$n\E$}i } @files;
+    @f = run('timeout', '20', 'find', '/usr', '/bin', '/sbin', '/lib', '/boot', '/var/lib', '-xdev', '-iname', $n, '-type', 'f') if !@f && $n =~ /\./;
+    push @o, map { file_facts($_) } @f > 8 ? @f[0 .. 7] : @f;
+  }
+  while ($t =~ /(?<![0-9A-Fa-f])([0-9A-Fa-f]{64}|[0-9A-Fa-f]{40}|[0-9A-Fa-f]{32})(?![0-9A-Fa-f])/g) {
+    my $h = lc $1; my ($al, $tool) = @{{32 => ['MD5', 'md5sum'], 40 => ['SHA1', 'sha1sum'], 64 => ['SHA256', 'sha256sum']}->{length $h}}; my $hit = '';
+    my @f = map { $_->{path} } grep { $_->{size} < 52428800 } @files; @f = @f[0 .. 7999] if @f > 8000;
+    while (@f && !$hit && time - $t0 < 60) { my @part = splice @f, 0, 200; for (run($tool, '--', @part)) { if (/^\\?\Q$h\E\s+\*?(.+)$/) { $hit = $1; last } } }
+    push @o, $hit ? "The $al hash $h belongs to $hit" : "$h looks like a $al hash; no file that users can reach has it";
+  }
+  my %done;
+  # The topic that shares the most words with the question comes first
+  my @rank = map { my ($r, %m) = $TOPICS[$_]; $m{lc $&} = 1 while $ask =~ /$r->[0]/gi; %m ? [$r, scalar(keys %m), $_] : () } 0 .. $#TOPICS;
+  for my $r (map { $_->[0] } sort { $b->[1] <=> $a->[1] || $a->[2] <=> $b->[2] } @rank) {
+    for my $s (split /,/, $r->[1]) {
+      my @all = @{$data{$s} || []}; next if $done{$s}++ || !@all;
+      my @pick = grep { my $l = lc $_; grep { index($l, lc $_) >= 0 } @w } @all; my $what = @pick ? 'that fit the question' : 'in it, the first ones';
+      my $n = @pick || @all; @pick = @all unless @pick; @pick = @pick[0 .. 11] if @pick > 12;
+      push @o, "[$s.txt] $n line(s) $what:", map { '      ' . clean($_, 420) } @pick;
+    }
+  }
+  @o
+}
+
+my @q; for my $d (glob('/home/*/Desktop /home/*/desktop /home/* /root/Desktop /root /Desktop /var/www/html /opt')) { next unless opendir(my $h, $d); push @q, map { "$d/$_" } sort grep { /^(forensics?|question)\b.*|^(forensics?|question)[ _-]*\d/i && -f "$d/$_" && !/\.(sh|py|png|jpe?g)$/i } readdir $h; closedir $h }
+my %seen; @q = grep { my $k = join ':', (stat $_)[0, 1]; !$seen{$k}++ } @q;
+my @out = ("LIKELY ANSWERS TO THE FORENSICS QUESTIONS   " . localtime(), 'These are hints from this computer as it was before the script changed anything. Check them, then type the answer yourself.', "All collections are in $dir", '');
+for my $p (@q) {
+  my $t = slurp($p, 65536); my @h = eval { hints($t) }; push @h, "(hint search stopped: $@)" if $@;
+  push @out, '=' x 78, $p, '=' x 78, map({ '  | ' . clean($_) } split /\r?\n/, $t), '', @h ? map({ clean($_, 600) } @h) : 'No hint found. Look through the collections.', '';
+}
+push @out, 'No question files were found on any desktop. The collections can still help.' unless @q;
+push @out, '', 'COLLECTIONS', map { sprintf '  %-22s %d line(s)', "$_.txt", scalar @{$data{$_}} } sort keys %data;
+open(my $o, '>', "$dir/ANSWER-HINTS.txt") or exit 1; print $o join("\n", @out), "\n"; close $o;
+print scalar(@q), "\n";
+FX_PERL_END
+
+# fx_step NAME "Title" COMMAND...: writes one collection. A failing one never stops the others.
+fx_step() {
+  local name="$1" title="$2"; shift 2
+  if [ $((SECONDS - FX_T0)) -gt "$FX_SECONDS" ]; then echo "left out, time is up: $name"; return 0; fi
+  { echo "$title"; echo "${title//?/-}"; "$@" 2>/dev/null | head -n 4000; } > "$FX_DIR/$name.txt"
+  [ "$(wc -l < "$FX_DIR/$name.txt")" -gt 2 ] || echo "(nothing found)" >> "$FX_DIR/$name.txt"
+}
+
+# Reads a log with its older, packed copies, oldest first.
+fx_logs() {
+  local f
+  for f in "$@"; do
+    for f in $(ls -1tr "$f"* 2>/dev/null); do
+      case "$f" in *.gz) timeout 20 gzip -dc "$f" ;; *.xz) timeout 20 xz -dc "$f" ;; *) cat "$f" ;; esac 2>/dev/null
+    done
+  done
+}
+
+# The lines of a settings file that count
+fx_live() { grep -HvE '^[[:space:]]*([#;]|$)' "$@" 2>/dev/null; }
+
+# "FILE is not part of a package" for the files in a list on standard input
+fx_unowned() {
+  local f
+  while IFS= read -r f; do
+    [ -f "$f" ] || [ -L "$f" ] || continue
+    dpkg-query -S "$(readlink -f "$f" 2>/dev/null || echo "$f")" >/dev/null 2>&1 || dpkg-query -S "$f" >/dev/null 2>&1 || echo "$f"
+  done
+}
+
+fx_do_system() {
+  echo "Computer name: $(hostname) ($(hostname -f 2>/dev/null))"
+  grep -hE '^(PRETTY_NAME|VERSION|VERSION_CODENAME|ID)=' /etc/os-release
+  echo "Kernel: $(uname -srvmo)"
+  echo "Started with: $(cat /proc/cmdline)"
+  echo "Time zone: $(cat /etc/timezone 2>/dev/null || readlink /etc/localtime)   now: $(date)"
+  echo "Running since: $(uptime -s 2>/dev/null)"
+  echo "Installed on: $(stat -c %w / 2>/dev/null) / $(ls -ld --time-style=long-iso /var/log/installer 2>/dev/null | awk '{print $6, $7}')"
+  echo "Machine id: $(cat /etc/machine-id 2>/dev/null)"
+  echo "Default start target: $(timeout 10 systemctl get-default)"
+  awk -F: '/model name/ {print "Processor:" $2; exit}' /proc/cpuinfo
+  awk '/MemTotal/ {print "Memory: " $2 " kB"}' /proc/meminfo
+  ip -o addr 2>/dev/null | awk '{print "Address: " $2, $3, $4}'
+  ip -o link 2>/dev/null | sed -nE 's/^[0-9]+: ([^:]+):.*link\/ether ([0-9a-f:]+).*/MAC address: \1 \2/p'
+  ip route 2>/dev/null | sed 's/^/Route: /'
+  lsblk -o NAME,SIZE,TYPE,FSTYPE,UUID,MOUNTPOINT 2>/dev/null
+}
+
+fx_do_accounts() {
+  # One program reads all three files: starting several per account takes minutes on a slow machine
+  perl -e '
+    sub rows { my @r; open(my $f, "<", shift) or return; while (<$f>) { chomp; push @r, [split /:/, $_, -1] } return @r }
+    my %s = map { $_->[0] => $_ } rows("/etc/shadow"); my @g = rows("/etc/group"); my %gn; exists $gn{$_->[2]} or $gn{$_->[2]} = $_->[0] for @g;
+    for my $r (rows("/etc/passwd")) {
+      my ($n, $x, $u, $g, $c, $h, $sh) = @$r; next unless defined $sh;
+      my $s = $s{$n}; my $pw = $s ? $s->[1] : $x eq "x" ? "!" : $x;
+      my $state = $pw eq "" ? "NO PASSWORD" : $pw =~ /^[!*]/ ? "locked" : $pw =~ /^\$1\$/ ? "password (MD5)" : $pw =~ /^\$5\$/ ? "password (SHA-256)"
+        : $pw =~ /^\$6\$/ ? "password (SHA-512)" : $pw =~ /^\$y\$/ ? "password (yescrypt)" : $pw =~ /^\$2/ ? "password (bcrypt)" : "password (old DES or other)";
+      my $d = $s && $s->[2] =~ /^\d+$/ ? sprintf("%04d-%02d-%02d", (gmtime($s->[2] * 86400))[5] + 1900, (gmtime($s->[2] * 86400))[4] + 1, (gmtime($s->[2] * 86400))[3]) : "?";
+      my @in = map { $_->[0] } grep { my $m = $_; $m->[2] ne $g && grep { $_ eq $n } split(/,/, defined $m->[3] ? $m->[3] : "") } @g;
+      my $first = defined $gn{$g} ? $gn{$g} : "";
+      print "$n  | uid $u | gid $g ($first) | groups ", join(" ", $first, @in), " | $state, set $d, max days ", ($s ? $s->[4] : ""), " | home $h | shell $sh | \x27$c\x27\n";
+    }
+    print "\n"; for (@g) { print "Group $_->[0] (gid $_->[2]): $_->[3]\n" if defined $_->[3] && $_->[3] ne "" }'
+  echo
+  echo "Changed since the last save of the account files (< before, > now):"
+  diff /etc/passwd- /etc/passwd; diff /etc/group- /etc/group
+}
+
+fx_do_sudo_rules() {
+  fx_live /etc/sudoers $(ls -1d /etc/sudoers.d/* 2>/dev/null)
+  fx_live $(ls -1d /etc/polkit-1/localauthority/*/*/*.pkla 2>/dev/null)
+  ls -l /etc/polkit-1/rules.d 2>/dev/null
+}
+
+fx_do_account_changes() {
+  { fx_logs /var/log/auth.log; timeout 20 journalctl --no-pager -q -o short-iso SYSLOG_FACILITY=10 SYSLOG_FACILITY=4 2>/dev/null; } \
+    | grep -aE 'useradd|userdel|usermod|groupadd|groupdel|gpasswd|groupmod|chage|chfn|chsh|passwd\[|password changed|new (user|group)|add .* to group|delete user' | grep -av 'COMMAND=.*(CMD)' | sort -u
+}
+
+fx_do_logins() {
+  local log
+  log=$({ fx_logs /var/log/auth.log; timeout 20 journalctl --no-pager -q -o short-iso _COMM=sshd _COMM=sshd-session _COMM=login _COMM=gdm-session-wor _COMM=lightdm 2>/dev/null; } | grep -aE 'Failed password|Accepted |Invalid user|authentication failure|session opened|FAILED LOGIN|maximum authentication' | sort -u)
+  echo "Failed passwords by address:"
+  grep -aE 'Failed password' <<< "$log" | grep -aoE 'from [0-9a-fA-F.:]+' | sort | uniq -c | sort -rn | head -n 15
+  echo "Failed passwords by name:"
+  grep -aoE 'Failed password for (invalid user )?[^ ]+' <<< "$log" | awk '{print $NF}' | sort | uniq -c | sort -rn | head -n 15
+  echo "Successful remote logins:"
+  grep -aE 'Accepted ' <<< "$log" | tail -n 60
+  echo "Names that do not exist:"
+  grep -aoE 'Invalid user [^ ]+ from [^ ]+' <<< "$log" | sort | uniq -c | sort -rn | head -n 15
+  echo "Signed in lately (last):"
+  timeout 10 last -Fw -n 60
+  echo "Failed on the screen or by ssh (lastb):"
+  timeout 10 lastb -Fw -n 40
+  echo "Last login of each account:"
+  timeout 10 lastlog | grep -v 'Never logged in'
+  echo "First and last lines:"
+  sed -n '1,5p;$p' <<< "$log"
+}
+
+fx_do_sudo_use() {
+  { fx_logs /var/log/auth.log /var/log/sudo.log; timeout 20 journalctl --no-pager -q -o short-iso _COMM=sudo _COMM=su _COMM=pkexec 2>/dev/null; } | grep -aE 'COMMAND=|su(\[[0-9]+\])?: |pkexec|NOT in sudoers|incorrect password' | sort -u | tail -n 400
+}
+
+fx_do_network() {
+  local line pid exe unit
+  # shellcheck disable=SC2034
+  timeout 15 ss -Hlntup 2>/dev/null | while read -r line; do
+    pid=$(sed -nE 's/.*pid=([0-9]+).*/\1/p' <<< "$line")
+    echo "LISTENS $(awk '{print $1, $5}' <<< "$line") | $(sed -nE 's/.*users:\(\(("[^"]+").*/\1/p' <<< "$line") pid ${pid:-?}"
+    [ -n "$pid" ] || continue
+    exe=$(readlink "/proc/$pid/exe")
+    unit=$(sed -nE 's/.*\/([^/]+\.(service|scope|timer))$/\1/p' "/proc/$pid/cgroup" 2>/dev/null | head -n 1)
+    echo "        program $exe | command $(tr '\0' ' ' < "/proc/$pid/cmdline") | folder $(readlink "/proc/$pid/cwd") | user $(stat -c %U "/proc/$pid") | unit ${unit:-none} | package $(dpkg-query -S "$exe" 2>/dev/null | cut -d: -f1 || true)"
+  done
+  echo "Open connections:"
+  timeout 15 ss -Hntup state established 2>/dev/null
+  echo "Neighbours:"; ip neigh 2>/dev/null
+}
+
+fx_do_programs() {
+  local p exe
+  for p in /proc/[0-9]*; do
+    exe=$(readlink "$p/exe") || continue
+    case "$exe" in
+      *' (deleted)'|/tmp/*|/var/tmp/*|/dev/shm/*|/home/*|/root/*|/opt/*|/srv/*|/usr/local/*|/var/www/*) ;;
+      */python*|*/perl*|*/bash|*/dash|*/sh|*/nc*|*/ncat|*/socat|*/ruby*|*/php*|*/node) tr '\0' ' ' < "$p/cmdline" | grep -qE '/(tmp|dev/shm|home|opt|srv|var/www|usr/local|root|etc|usr/share|usr/lib)/|^[^ ]*(nc|ncat|socat) |-l|-e ' || continue ;;
+      *) continue ;;
+    esac
+    echo "LOOK pid ${p#/proc/} | $exe | $(tr '\0' ' ' < "$p/cmdline") | user $(stat -c %U "$p") | folder $(readlink "$p/cwd") | started by pid $(awk '/^PPid/ {print $2}' "$p/status")"
+  done
+  echo "All programs:"
+  ps -eo user:20,pid,ppid,lstart,args --sort=user 2>/dev/null
+}
+
+fx_do_services() {
+  local f
+  echo "Units that no package brought:"
+  find /etc/systemd/system /usr/lib/systemd/system /lib/systemd/system /etc/systemd/user /usr/local/lib/systemd /home/*/.config/systemd /root/.config/systemd -type f \( -name '*.service' -o -name '*.timer' -o -name '*.socket' -o -name '*.path' \) 2>/dev/null | sort -u | fx_unowned | while IFS= read -r f; do
+    echo "$f | $(grep -hE '^(Exec[A-Za-z]*|User|OnCalendar|OnBootSec|Listen[A-Za-z]*|PathModified)=' "$f" | tr '\n' ' ') | changed $(stat -c %y "$f" | cut -c1-19)"
+  done
+  echo "Running:"; timeout 15 systemctl list-units --type=service --state=running --no-legend --no-pager --plain
+  echo "Failed:"; timeout 15 systemctl list-units --state=failed --no-legend --no-pager --plain
+  echo "Switched on:"; timeout 15 systemctl list-unit-files --state=enabled --no-legend --no-pager
+}
+
+fx_do_startup() {
+  fx_live /etc/rc.local /etc/ld.so.preload /etc/environment /etc/modules $(ls -1d /etc/modules-load.d/*.conf 2>/dev/null)
+  echo "Login scripts and start files that no package brought:"
+  find /etc/profile.d /etc/init.d /etc/xdg/autostart /etc/X11/Xsession.d /etc/update-motd.d /etc/network/if-up.d /etc/NetworkManager/dispatcher.d /etc/apt/apt.conf.d /etc/udev/rules.d /etc/ld.so.conf.d -type f 2>/dev/null | fx_unowned
+  echo "Start files of people:"
+  find /home /root -maxdepth 5 -xdev \( -path '*/.config/autostart/*' -o -path '*/.config/upstart/*' \) -type f 2>/dev/null | while IFS= read -r f; do echo "$f | $(grep -m1 '^Exec=' "$f")"; done
+  echo "Unusual lines in shell start files:"
+  grep -HnE '(nc|ncat|socat|curl|wget|python[0-9.]*|perl|bash -i|/dev/tcp|base64|nohup|setsid|alias (sudo|su|ls|cat|cd|passwd)=|LD_PRELOAD|PROMPT_COMMAND|/tmp/|chmod)' /etc/bash.bashrc /etc/profile /root/.bashrc /root/.profile /home/*/.bashrc /home/*/.profile /home/*/.bash_profile /home/*/.bash_login /home/*/.bash_logout /home/*/.zshrc /etc/skel/.bashrc /etc/skel/.profile 2>/dev/null
+  echo "Rules that run programs:"
+  grep -HnE 'RUN\+?=|PROGRAM=' $(ls -1d /etc/udev/rules.d/* 2>/dev/null)
+  grep -HnE 'pam_exec|pam_script' /etc/pam.d/*
+}
+
+fx_do_tasks() {
+  local f
+  fx_live /etc/crontab $(ls -1d /etc/cron.d/* /etc/cron.d/.[!.]* 2>/dev/null)
+  for f in /var/spool/cron/crontabs/*; do [ -f "$f" ] && fx_live "$f" | sed "s|^|crontab of ${f##*/}: |"; done
+  echo "Scripts that no package brought:"
+  find /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly -type f 2>/dev/null | fx_unowned
+  fx_live /etc/anacrontab
+  echo "at jobs:"; timeout 10 atq; tail -n 3 /var/spool/cron/atjobs/a* 2>/dev/null
+  echo "Timers:"; timeout 15 systemctl list-timers --all --no-pager --no-legend
+}
+
+fx_do_software() {
+  echo "Programs that are often asked about:"
+  dpkg-query -W -f='${Package} ${Version} (${db:Status-Abbrev})\n' 2>/dev/null | grep -E '^(apache2|nginx|openssh-server|openssl|vsftpd|proftpd[^ ]*|pure-ftpd|samba|mysql-server[^ ]*|mariadb-server[^ ]*|postgresql[^ ]*|php[0-9.]*|bind9|postfix|dovecot-core|cups|firefox[^ ]*|chromium[^ ]*|google-chrome[^ ]*|thunderbird|libreoffice-core|gimp|vlc|bash|sudo|docker[^ ]*|wordpress|phpmyadmin|squid|openvpn|python3|perl|git|curl|wget|linux-image-[^ ]*) '
+  echo "Outside the package manager:"
+  find /opt /usr/local/bin /usr/local/sbin /usr/local/games -mindepth 1 -maxdepth 2 2>/dev/null | head -n 200
+  find /home /root -maxdepth 4 -xdev -type f \( -iname '*.AppImage' -o -iname '*.deb' -o -iname '*.run' \) 2>/dev/null
+  echo "Snaps:"; timeout 15 snap list; echo "Flatpaks:"; timeout 15 flatpak list
+  echo "Asked for by a person (apt-mark):"; timeout 20 apt-mark showmanual | tr '\n' ' '; echo
+  echo "All packages:"; dpkg-query -W -f='${Package} ${Version}\n'
+}
+
+fx_do_software_history() {
+  echo "Commands:"; fx_logs /var/log/apt/history.log | grep -aE '^(Start-Date|Commandline|Requested-By):' | paste -sd' ' | sed 's/ Start-Date:/\nStart-Date:/g' | tail -n 150
+  echo "Installed and removed:"; fx_logs /var/log/dpkg.log | grep -aE ' (install|remove|purge) ' | tail -n 1500
+  echo "Package sources:"; fx_live /etc/apt/sources.list $(ls -1d /etc/apt/sources.list.d/* 2>/dev/null)
+}
+
+fx_do_shares() {
+  fx_live /etc/samba/smb.conf | sed 's/^[^:]*://'
+  echo "Samba accounts:"; timeout 10 pdbedit -L
+  echo "User shares:"; ls -l /var/lib/samba/usershares 2>/dev/null
+  echo "NFS:"; fx_live /etc/exports $(ls -1d /etc/exports.d/* 2>/dev/null)
+  echo "FTP:"; fx_live /etc/vsftpd.conf /etc/proftpd/proftpd.conf /etc/pure-ftpd/conf/*
+  echo "Mounted:"; findmnt -rn -o TARGET,FSTYPE 2>/dev/null | grep -E 'nfs|cifs|smb3|sshfs|davfs|/mnt|/media'
+  echo "Configured shares:"; findmnt --fstab -rn -o TARGET,FSTYPE 2>/dev/null | grep -E 'nfs|cifs|smb3|sshfs|davfs'
+}
+
+fx_do_names() { fx_live /etc/hosts /etc/resolv.conf /etc/nsswitch.conf /etc/hosts.allow /etc/hosts.deny; timeout 10 resolvectl dns; }
+
+fx_do_firewall() {
+  timeout 15 ufw status verbose; fx_live /etc/ufw/user.rules /etc/ufw/user6.rules | grep '### tuple'
+  timeout 10 iptables -S; timeout 10 ip6tables -S; timeout 10 nft list ruleset
+  echo "Blocked most:"; fx_logs /var/log/ufw.log | grep -aoE 'SRC=[^ ]+|DPT=[0-9]+' | sort | uniq -c | sort -rn | head -n 20
+}
+
+fx_do_commands() {
+  local f
+  for f in /home/*/.*_history /root/.*_history /home/*/.local/share/nano/search_history /root/.local/share/nano/search_history; do
+    [ -s "$f" ] && awk -v f="$f" '/^#[0-9]+$/ {t = " (" strftime("%F %T", substr($0, 2)) ")"; next} {print f " " FNR ": " $0 t; t = ""}' "$f" 2>/dev/null | tail -n 400
+  done
+}
+
+fx_do_recent() {
+  echo "Opened by people:"
+  grep -HoE '<bookmark href="[^"]+" added="[^"]+"' /home/*/.local/share/recently-used.xbel /root/.local/share/recently-used.xbel | sed -E 's/<bookmark href="//; s/" added="/ | /; s/"$//' | sort -t'|' -k2 -r | head -n 200
+  echo "Changed in the last 30 days (newest first):"
+  find /home /root /etc /opt /srv /usr/local /var/www /var/ftp /tmp /var/tmp -xdev -type f -mtime -30 -not -path '*/.cache/*' -not -path '*/.mozilla/*' -not -path '*/.config/*' -printf '%TY-%Tm-%Td %TH:%TM  %u  %p\n' 2>/dev/null | sort -r | head -n 500
+}
+
+fx_do_trash() {
+  local f
+  for f in /home/*/.local/share/Trash/info/*.trashinfo /root/.local/share/Trash/info/*.trashinfo; do
+    [ -f "$f" ] && echo "$(sed -nE 's/^Path=//p' "$f") | deleted $(sed -nE 's/^DeletionDate=//p' "$f") | by $(stat -c %U "$f") | still in $(dirname "$(dirname "$f")")/files/$(basename "$f" .trashinfo)"
+  done
+}
+
+fx_do_usb() {
+  { fx_logs /var/log/kern.log /var/log/syslog; timeout 20 journalctl -k --no-pager -q -o short-iso 2>/dev/null; } | grep -aiE 'usb [0-9.-]+: (new|product|manufacturer|serialnumber)|usb-storage|Attached SCSI removable' | sort -u | tail -n 200
+  ls -lA /media /media/* /mnt 2>/dev/null
+}
+
+fx_do_browsers() {
+  local f
+  find /home /root -maxdepth 9 -xdev -type f \( -name places.sqlite -o -name History -o -name logins.json -o -name 'Login Data' -o -name bookmarks.html \) -size +0 2>/dev/null | while IFS= read -r f; do
+    echo "== $f"
+    # A copy in memory, so the browser's own file is never locked
+    timeout 25 python3 -I -c '
+import sqlite3, sys, datetime
+p = sys.argv[1]
+db = sqlite3.connect("file:" + p.replace("%", "%25").replace("?", "%3f").replace("#", "%23") + "?immutable=1", uri=True)
+def when(us, base): return str(datetime.datetime(base, 1, 1) + datetime.timedelta(microseconds=us or 0))[:19]
+def show(sql, base, tag):
+    try:
+        for r in db.execute(sql): print("%s | %s | %s" % (tag, when(r[0], base), " | ".join(str(x) for x in r[1:])))
+    except sqlite3.Error: pass
+if p.endswith("places.sqlite"):
+    show("select last_visit_date, url, title, visit_count from moz_places where visit_count > 0 order by 1 desc limit 400", 1970, "visited")
+    show("select a.dateAdded, a.content, p.url from moz_annos a join moz_places p on p.id = a.place_id where a.content like \"file:%\" limit 100", 1970, "downloaded")
+    show("select b.dateAdded, b.title, p.url from moz_bookmarks b join moz_places p on p.id = b.fk limit 200", 1970, "bookmark")
+elif p.endswith("History"):
+    show("select last_visit_time, url, title, visit_count from urls order by 1 desc limit 400", 1601, "visited")
+    show("select start_time, target_path, tab_url from downloads order by 1 desc limit 100", 1601, "downloaded")
+    show("select 0, term from keyword_search_terms limit 200", 1601, "searched")
+elif p.endswith("Login Data"):
+    show("select date_created, origin_url, username_value from logins limit 100", 1601, "saved login")
+' "$f" || perl -ne 'while (m{(https?://[\x21-\x7e]{4,200})}g) { print "address | $1\n" unless $s{$1}++ }' "$f" | head -n 300
+  done
+}
+
+fx_do_hidden() {
+  find /tmp /var/tmp /dev/shm /opt /srv /etc /usr/local /usr/share /usr/lib /var/www /var/ftp /var/lib -xdev -name '.*' -not -name '.' -not -name '..' -not -path '*/.git/*' -printf '%p  | %y | owner %u | %s bytes | changed %TY-%Tm-%Td %TH:%TM\n' 2>/dev/null \
+    | grep -vE '/\.(X[0-9]+-lock|X11-unix|ICE-unix|font-unix|XIM-unix|Test-unix|placeholder|pwd\.lock|gitignore|gitattributes|keep|updated|build-id|uuid|htaccess|java|npmignore|editorconfig|eslintrc[^ ]*|travis\.yml|bashrc|profile|bash_logout|hash|hmac|[^ ]*\.hmac) ' | head -n 300
+  find /home /root -maxdepth 6 -xdev -name '.*' -printf '%p  | %y | owner %u | %s bytes | changed %TY-%Tm-%Td %TH:%TM\n' 2>/dev/null \
+    | grep -vE '/\.(cache|config|local|mozilla|bashrc|bash_logout|bash_history|bash_profile|profile|sudo_as_admin_successful|gnupg|ssh|pki|dbus|dmrc|xsession-errors[^ ]*|Xauthority|ICEauthority|gtkrc[^ ]*|themes|icons|fonts|thunderbird|java|wget-hsts|lesshst|viminfo|selected_editor|gvfs|linuxmint|cinnamon|gconf|xinputrc|face|vboxclient[^ ]*|parentlock|parent)( |/)' | head -n 300
+  echo "Names made of spaces and dots:"
+  find / -xdev \( -name '* ' -o -name ' *' -o -name '...*' -o -name '.. *' \) -not -path '/proc/*' 2>/dev/null | head -n 50 | sed 's/.*/"&"/'
+}
+
+fx_do_mail() {
+  local f
+  for f in /var/mail/* /var/spool/mail/* /home/*/mbox /home/*/Maildir/new/* /home/*/Maildir/cur/*; do
+    [ -f "$f" ] && { echo "$f:"; grep -aE '^(From|To|Subject|Date|Reply-To|Received|Message-ID):|filename=' "$f" | head -n 80 | sed 's/^/    /'; }
+  done
+  find /home /root /srv /opt /var/www -xdev -type f \( -iname '*.eml' -o -iname '*.mbox' -o -path '*/ImapMail/*' -name INBOX \) 2>/dev/null | head -n 60 | while IFS= read -r f; do echo "$f:"; grep -aE '^(From|To|Subject|Date|Reply-To|Received|Return-Path):|filename=' "$f" | head -n 40 | sed 's/^/    /'; done
+}
+
+fx_do_setuid() {
+  local f
+  echo "Set-user-id or set-group-id files that no package brought:"
+  find / -xdev -type f -perm /6000 -not -path '/proc/*' -not -path '/snap/*' 2>/dev/null > "$FX_DIR/.suid"
+  fx_unowned < "$FX_DIR/.suid" | while IFS= read -r f; do echo "$f | $(stat -c '%A owner %U:%G changed %y' "$f" | cut -c1-70)"; done
+  echo "Capabilities:"; timeout 30 getcap -r /usr /bin /sbin /opt /home /usr/local 2>/dev/null
+  echo "Files that everybody may change:"; find /etc /usr /opt /srv /home /var/www /root -xdev -type f -perm -0002 -printf '%p mode %m owner %u\n' 2>/dev/null | head -n 200
+  echo "Files that cannot be changed (chattr +i or +a):"; timeout 30 lsattr -R /etc /home /root /usr/local /var/www /opt 2>/dev/null | awk '$1 ~ /[ia]/ && $1 ~ /^[-a-zA-Z]+$/'
+  echo "All of them:"; cat "$FX_DIR/.suid"; rm -f "$FX_DIR/.suid"
+}
+
+fx_do_kernel() {
+  local m f
+  cat /proc/sys/kernel/tainted | sed 's/^/Taint value: /'
+  echo "Loaded modules from outside the kernel package:"
+  awk '{print $1}' /proc/modules | while IFS= read -r m; do f=$(modinfo -n "$m" 2>/dev/null); case "$f" in "") echo "$m (no file on disk)" ;; */updates/*|*/extra/*|*/dkms/*|*/misc/*) echo "$m $f" ;; /*) dpkg-query -S "$f" >/dev/null 2>&1 || dpkg-query -S "/usr$f" >/dev/null 2>&1 || dpkg-query -S "${f#/usr}" >/dev/null 2>&1 || echo "$m $f" ;; esac; done
+  echo "Preloaded libraries:"; cat /etc/ld.so.preload
+  echo "Loaded modules:"; awk '{print $1}' /proc/modules | tr '\n' ' '; echo
+}
+
+fx_do_websites() {
+  local f
+  grep -HnE '^[[:space:]]*(ServerName|ServerAlias|DocumentRoot|Listen|CustomLog|ErrorLog|SSLCertificateFile|<VirtualHost|ProxyPass)' /etc/apache2/ports.conf /etc/apache2/sites-enabled/* | sed 's/[[:space:]]\+/ /g'
+  grep -HnE '^[[:space:]]*(server_name|listen|root|access_log|ssl_certificate|proxy_pass)' /etc/nginx/sites-enabled/* /etc/nginx/conf.d/* | sed 's/[[:space:]]\+/ /g'
+  for f in $(find /var/www /srv /opt -maxdepth 6 -type f \( -name wp-config.php -o -path '*/wp-includes/version.php' -o -name configuration.php -o -path '*/includes/bootstrap.inc' -o -path '*/config/config.php' -o -name config.inc.php -o -name LocalSettings.php \) 2>/dev/null | tr ' ' '?'); do
+    echo "$f | $(grep -hE 'wp_version =|DB_NAME|DB_USER|DB_HOST|public \$(db|user|host|sitename) |define\(.VERSION|dbname|dbuser|wgDB(name|user)|auth_type' "$f" | tr -s ' \t\n' ' ' | cut -c1-400)"
+  done
+  echo "Web files, newest first:"; find /var/www -xdev -type f -printf '%TY-%Tm-%Td %TH:%TM  %u  %s bytes  %p\n' 2>/dev/null | sort -r | head -n 100
+}
+
+fx_do_weblogs() {
+  local f
+  for f in /var/log/apache2/*access*.log /var/log/nginx/*access*.log /var/log/lighttpd/access.log; do
+    [ -s "$f" ] || continue
+    echo "$f: most requests from:"; fx_logs "$f" | awk '{print $1}' | sort | uniq -c | sort -rn | head -n 12
+    echo "$f: programs used:"; fx_logs "$f" | awk -F'"' 'NF > 5 {print $6}' | sort | uniq -c | sort -rn | head -n 12
+    echo "$f: answers:"; fx_logs "$f" | awk -F'"' 'NF > 2 {split($3, a, " "); print a[1]}' | sort | uniq -c | sort -rn | head -n 8
+    echo "$f: looks like an attack:"; fx_logs "$f" | grep -aiE 'union[^"]{1,20}select|\.\./|%2e%2e|/etc/passwd|<script|%3cscript|[?&](cmd|exec|c)=|sqlmap|nikto|nmap|wpscan|dirb|gobuster|masscan|hydra|wp-login\.php.* 200|\.(sql|bak|env)[ ?]' | head -n 60 | cut -c1-300
+  done
+}
+
+fx_do_ftplogs() {
+  fx_logs /var/log/vsftpd.log | grep -aE 'OK LOGIN|FAIL LOGIN|UPLOAD|DOWNLOAD|DELETE|MKDIR' | tail -n 400
+  fx_logs /var/log/xferlog /var/log/proftpd/ /var/log/pure-ftpd/ | tail -n 400
+  fx_logs /var/log/samba/log. | grep -aiE 'opened file|connect to service|unlink|rename|auth.*(fail|user)' | tail -n 200
+}
+
+fx_do_dns() {
+  local f
+  fx_live $(ls -1d /etc/bind/named.conf* 2>/dev/null) | grep -vE 'zones\.rfc1918|:[[:space:]]*//'
+  grep -hoE 'file[[:space:]]+"[^"]+"' /etc/bind/named.conf* 2>/dev/null | cut -d'"' -f2 | sort -u | while IFS= read -r f; do
+    case "$f" in /usr/share/dns/*|*/db.local|*/db.127|*/db.0|*/db.255|*/db.empty|*/db.root) continue ;; /*) ;; *) f="/var/cache/bind/$f" ;; esac
+    [ -f "$f" ] && { echo "Zone file $f:"; grep -avE '^[[:space:]]*(;|$)' "$f" | head -n 200 | sed 's/^/    /'; }
+  done
+}
+
+fx_do_databases() {
+  if command -v mysql >/dev/null 2>&1; then
+    timeout 10 mysql -N -B -e 'SELECT CONCAT("account ", user, "@", host, " | ", plugin) FROM mysql.user; SELECT CONCAT("table ", table_schema, ".", table_name, " | about ", IFNULL(table_rows, 0), " rows | created ", IFNULL(create_time, "?")) FROM information_schema.tables WHERE table_schema NOT IN ("mysql", "sys", "information_schema", "performance_schema"); SELECT CONCAT("column ", table_schema, ".", table_name, ".", column_name) FROM information_schema.columns WHERE table_schema NOT IN ("mysql", "sys", "information_schema", "performance_schema"); SELECT CONCAT("version ", VERSION())' </dev/null
+  fi
+  if command -v psql >/dev/null 2>&1 && id postgres >/dev/null 2>&1; then
+    timeout 10 runuser -u postgres -- psql -XAtc 'SELECT version()' -c "SELECT 'account ' || rolname || CASE WHEN rolsuper THEN ' (superuser)' ELSE '' END FROM pg_roles WHERE rolname !~ '^pg_'" -c "SELECT 'database ' || datname FROM pg_database" </dev/null
+  fi
+}
+
+fx_do_containers() {
+  command -v docker >/dev/null 2>&1 && timeout 15 docker ps -a --format '{{.Names}} | {{.Image}} | {{.Status}} | ports {{.Ports}} | {{.Command}} | created {{.CreatedAt}}' && timeout 15 docker images --format 'image {{.Repository}}:{{.Tag}} {{.ID}} {{.Size}}'
+  command -v podman >/dev/null 2>&1 && timeout 15 podman ps -a
+  command -v lxc >/dev/null 2>&1 && [ -S /var/snap/lxd/common/lxd/unix.socket ] && timeout 15 lxc list --format csv
+}
+
+fx_do_keys() {
+  local f
+  for f in /root/.ssh/authorized_keys* /home/*/.ssh/authorized_keys* /etc/ssh/authorized_keys/*; do
+    [ -f "$f" ] && ssh-keygen -lf "$f" | sed "s|^|$f: |"
+  done
+  for f in /etc/ssh/ssh_host_*_key.pub; do [ -f "$f" ] && ssh-keygen -lf "$f" | sed "s|^|$f: |"; done
+  echo "Private keys:"; grep -rlE -- '-----BEGIN ([A-Z]+ )?PRIVATE KEY' /home /root /srv /opt /var/www /etc/ssl/private /etc/ssh 2>/dev/null | head -n 60 | while IFS= read -r f; do stat -c '%n | owner %U | mode %a' "$f"; done
+  echo "Certificates:"; find /etc/ssl /etc/apache2 /etc/nginx /home /root /srv /opt /usr/local/share/ca-certificates -xdev -type f \( -name '*.crt' -o -name '*.cer' -o -name 'fullchain*.pem' -o -name 'ssl-cert*.pem' \) -not -path '/etc/ssl/certs/*' 2>/dev/null | head -n 40 | while IFS= read -r f; do echo "$f | $(openssl x509 -in "$f" -noout -subject -issuer -enddate -fingerprint -sha256 2>/dev/null | tr '\n' ' ')"; done
+  echo "Remote computers people used:"; cut -d' ' -f1 /home/*/.ssh/known_hosts /root/.ssh/known_hosts 2>/dev/null | grep -v '^|' | sort -u
+}
+
+fx_do_git() {
+  local d
+  # Only the plain text records are read: running git inside a folder that others own could start their programs
+  find /home /root /srv /opt /var/www -maxdepth 6 -xdev -type d -name .git 2>/dev/null | head -n 40 | while IFS= read -r d; do
+    echo "$d | $(grep -hE '^[[:space:]]*url' "$d/config" | tr -s ' \t' ' ')"
+    perl -ne 'print "    ", scalar localtime($3), " $1 ($2) $4\n" if /^\S+ \S+ (.*?) <(.*?)> (\d+) \S+\t(.*)/' "$d/logs/HEAD" | tail -n 80
+  done
+}
+
+fx_do_changed() {
+  timeout 75 dpkg --verify 2>/dev/null | awk '{print $NF " differs from its package" ($(NF-1) == "c" ? " (settings file)" : ($1 ~ /missing/ ? " (missing)" : " (PROGRAM OR DATA)"))}' | sort -t'(' -k2
+}
+
+fx_do_directory() {
+  command -v slapcat >/dev/null 2>&1 && timeout 15 slapcat 2>/dev/null | grep -aE '^(dn|uid|mail|cn|description|createTimestamp|creatorsName):' | head -n 600
+  command -v samba-tool >/dev/null 2>&1 && { timeout 15 samba-tool domain info 127.0.0.1; timeout 15 samba-tool user list; }
+  fx_live /etc/krb5.conf /etc/sssd/sssd.conf | grep -viE 'password|authtok'
+}
+
+fx_do_syslog() {
+  echo "Starts:"; timeout 15 last -Fx reboot shutdown 2>/dev/null | head -n 30; timeout 15 journalctl --list-boots --no-pager 2>/dev/null | tail -n 15
+  echo "Errors since the start:"; timeout 20 journalctl -b -p 3 --no-pager -q -o short-iso | tail -n 150
+  echo "Refused by AppArmor:"; { fx_logs /var/log/kern.log; timeout 15 journalctl -k --no-pager -q; } | grep -a 'apparmor="DENIED"' | grep -aoE 'profile="[^"]+" name="[^"]+"' | sort | uniq -c | sort -rn | head -n 20
+  echo "Log files, smallest first (an emptied log is a clue):"; find /var/log -xdev -type f -printf '%s bytes  changed %TY-%Tm-%Td %TH:%TM  %p\n' 2>/dev/null | sort -n | head -n 80
+}
+
+cpx_forensics() {
+  local FX_T0=$SECONDS list n
+  umask 077
+  mkdir -p "$FX_DIR" 2>/dev/null || return 1
+  # Second run: keep what the first one saw, because the evidence may be gone by now
+  if [ -s "$FX_DIR/ANSWER-HINTS.txt" ]; then FX_DIR="$FX_DIR/run-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$FX_DIR" || return 1; fi
+  chmod 700 "$FX_DIR"
+  list="$FX_DIR/.files"
+  timeout 45 find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /snap -o -path /boot -o -path '/lib*' -o -path /usr/lib -o -path /usr/share -o -path /usr/bin -o -path /usr/sbin -o -path /usr/include -o -path /usr/src \
+    -o -path /bin -o -path /sbin -o -path /var/lib -o -path /var/cache -o -path /var/snap -o -path /var/log/journal -o -path '/var/log/cp-*' -o -path '/var/backups/cp-*' -o -path '*/.cache' -o -path '*/node_modules' -o -path /swapfile \) -prune \
+    -o -type f -printf '%p\t%s\t%u\t%TY-%Tm-%Td %TH:%TM\t%m\n' 2>/dev/null | head -n 80000 > "$list"
+  # /home can be a disk of its own
+  mountpoint -q /home 2>/dev/null && timeout 30 find /home -xdev -path '*/.cache' -prune -o -type f -printf '%p\t%s\t%u\t%TY-%Tm-%Td %TH:%TM\t%m\n' 2>/dev/null | head -n 60000 >> "$list"
+  # Looking inside files takes the longest, so it runs next to the rest
+  perl -e "$FX_PL" scan "$FX_DIR" "$list" &
+  fx_step system "This computer" fx_do_system
+  fx_step accounts "Accounts and groups" fx_do_accounts
+  fx_step accounts-changes "Accounts that were made, changed or deleted" fx_do_account_changes
+  fx_step logins "Logins and failed logins" fx_do_logins
+  fx_step sudo-use "Commands that ran as root" fx_do_sudo_use
+  fx_step commands "Typed commands" fx_do_commands
+  fx_step hidden-files "Hidden files and folders in unusual places" fx_do_hidden
+  fx_step trash "Trash" fx_do_trash
+  fx_step sudo-rules "Who may become root" fx_do_sudo_rules
+  fx_step network "What listens, which program that is, and open connections" fx_do_network
+  fx_step programs "Running programs" fx_do_programs
+  fx_step tasks "Scheduled jobs" fx_do_tasks
+  fx_step start-up "What starts by itself" fx_do_startup
+  fx_step services "Services" fx_do_services
+  fx_step browsers "Web browsers: pages, downloads, bookmarks" fx_do_browsers
+  fx_step shares "Shared folders" fx_do_shares
+  fx_step names "Names and addresses" fx_do_names
+  fx_step firewall "Firewall" fx_do_firewall
+  fx_step web-sites "Web sites" fx_do_websites
+  fx_step web-logs "Visitors in the web logs" fx_do_weblogs
+  fx_step ftp-logs "File transfers" fx_do_ftplogs
+  fx_step dns-server "DNS server" fx_do_dns
+  fx_step databases "Databases" fx_do_databases
+  fx_step software "Software and versions" fx_do_software
+  fx_step software-history "When software was installed or removed" fx_do_software_history
+  fx_step keys "Keys and certificates" fx_do_keys
+  fx_step setuid "Files with special rights" fx_do_setuid
+  fx_step recent "Used and changed lately" fx_do_recent
+  fx_step mail "Mail" fx_do_mail
+  fx_step kernel "Kernel modules" fx_do_kernel
+  fx_step usb "USB devices" fx_do_usb
+  fx_step containers "Containers" fx_do_containers
+  fx_step git "Git projects" fx_do_git
+  fx_step directory "Directory server" fx_do_directory
+  fx_step system-log "Starts, errors and log files" fx_do_syslog
+  wait
+  # First version of the hints now; the slow package check can still add to them
+  n=$(perl -e "$FX_PL" hints "$FX_DIR" "$list")
+  fx_step changed-files "Files that differ from their package" fx_do_changed
+  n=$(perl -e "$FX_PL" hints "$FX_DIR" "$list")
+  rm -f "$list"
+  chmod -R go-rwx "$FX_DIR"
+  echo "$FX_DIR/ANSWER-HINTS.txt" > /var/log/cp-ext/forensics/.last
+  echo "$n question file(s) read in $((SECONDS - FX_T0)) s"
+}
+
+# Runs next to the README questions, so it costs no time
+cpx_forensics_start() {
+  [ "${SELF_TEST:-no}" = yes ] || [ "${IGNORE_FORENSICS:-no}" = yes ] && return 0
+  rm -f /var/log/cp-ext/forensics/.last 2>/dev/null
+  # monitor mode gives the job its own group, so all of it can be stopped at once
+  set -m
+  ( set +e +u; renice -n 10 -p "$BASHPID"; cpx_forensics ) </dev/null > "${REPORT_DIR:-/tmp}/forensics-helper.log" 2>&1 &
+  FX_PID=$!
+  set +m
+  echo -e "${G}[+]${N} Forensics helper started in the background (read-only): it looks for the answers while you type the README details."
+}
+
+cpx_forensics_wait() {
+  [ -n "$FX_PID" ] || return 0
+  local i=0 f
+  while kill -0 "$FX_PID" 2>/dev/null && [ $i -lt 200 ]; do
+    [ $i = 0 ] && echo "Waiting for the forensics helper (at most 3 minutes)..."
+    sleep 1; i=$((i + 1))
+  done
+  # Nothing may read files any more once the changes begin
+  kill -0 "$FX_PID" 2>/dev/null && { kill -- "-$FX_PID" 2>/dev/null || kill "$FX_PID" 2>/dev/null; warn "The forensics helper was stopped after 200 seconds; what it found so far is kept."; }
+  wait "$FX_PID" 2>/dev/null
+  FX_PID=""
+  f=$(cat /var/log/cp-ext/forensics/.last 2>/dev/null); [ -n "$f" ] || f=$(ls -1t /var/log/cp-ext/forensics/ANSWER-HINTS.txt /var/log/cp-ext/forensics/run-*/ANSWER-HINTS.txt 2>/dev/null | head -n 1)
+  [ -s "$f" ] || { warn "The forensics helper found nothing to show."; return 0; }
+  echo -e "${G}[+]${N} Hints for the Forensics Questions are in $f"
+  echo -e "    Open another terminal and run: ${Y}sudo less $f${N}"
+  echo "    Answer and save the questions BEFORE you go on: the script deletes files and accounts they ask about."
+}
+
+# ---------------------------------------------------------------------
 # TRAINING ROUND 2 FORENSICS-ONLY HELPER (NO REMEDIATION)
 # ---------------------------------------------------------------------
 tr2_forensics_helper() {
@@ -1590,6 +2343,7 @@ tr2_forensics_helper() {
 
 if [ "$FORENSICS_ONLY" = "yes" ]; then
   tr2_forensics_helper
+  if [ "$EUID" -eq 0 ]; then cpx_forensics; echo "Hints for the Forensics Questions: $(cat /var/log/cp-ext/forensics/.last 2>/dev/null)"; else echo "Run it with sudo to get hints for every question."; fi
   exit 0
 fi
 
@@ -1637,6 +2391,8 @@ fi
 if [ "$IGNORE_FORENSICS" = "yes" ] && [ "$SELF_TEST" != "yes" ]; then
   warn "Forensics gate skipped by --skip-forensics. Use this only when you intentionally do not care about forensics evidence."
 fi
+
+cpx_forensics_start
 
 # ---------------------------------------------------------------------
 # READ-ONLY FORENSICS & SCENARIO ASSISTANT HELPER
@@ -2032,9 +2788,9 @@ cp_readme_extras() {
     ask "Does the README allow anonymous FTP uploads?" "N" && FTP_ANON_WRITE="yes"
   fi
   prompt_read "Password policy 'MinLen MaxDays MinDays WarnDays History' (Enter = 12 90 7 14 5): " cp_x
-  [ -n "$cp_x" ] && read -r MIN_LEN MAX_DAYS MIN_DAYS WARN_DAYS PASSWORD_HISTORY <<< "$cp_x"
+  [ -n "$cp_x" ] && read -r MIN_LEN MAX_DAYS MIN_DAYS WARN_DAYS PASSWORD_HISTORY <<< "${cp_x//,/ }"
   prompt_read "Account lockout 'attempts window-seconds unlock-seconds' (Enter = 5 900 900): " cp_x
-  [ -n "$cp_x" ] && read -r FAILLOCK_DENY FAILLOCK_INTERVAL FAILLOCK_UNLOCK <<< "$cp_x"
+  [ -n "$cp_x" ] && read -r FAILLOCK_DENY FAILLOCK_INTERVAL FAILLOCK_UNLOCK <<< "${cp_x//,/ }"
   prompt_spec "Per-user maximum password age user:days;user2:days : " USER_MAX_AGE_SPECS ""
   prompt_spec "Account expiry dates user:YYYY-MM-DD;user2:-1 : " USER_EXPIRY_SPECS ""
   prompt_read "Required hostname: " HOSTNAME_TARGET
@@ -2193,6 +2949,13 @@ if [ "$TRAINING_ROUND2" = "yes" ]; then
   ENABLE_FAILLOCK="yes"
 fi
 
+# A typing mistake would end up in the login settings, so a wrong number becomes the default
+for cp_x in MIN_LEN:12 MAX_DAYS:90 MIN_DAYS:7 WARN_DAYS:14 PASSWORD_HISTORY:5 FAILLOCK_DENY:5 FAILLOCK_INTERVAL:900 FAILLOCK_UNLOCK:900; do
+  cp_v="${cp_x%%:*}"
+  [[ "${!cp_v}" =~ ^[1-9][0-9]{0,4}$ || "$cp_v:${!cp_v}" =~ ^(MIN_DAYS|WARN_DAYS|PASSWORD_HISTORY|FAILLOCK_UNLOCK):0$ ]] && continue
+  [ -z "${!cp_v}" ] || warn "'${!cp_v}' is not a valid number for $cp_v; using ${cp_x#*:}"
+  printf -v "$cp_v" '%s' "${cp_x#*:}"
+done
 if ! [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] || [ "$SSH_PORT" -lt 1 ] 2>/dev/null || [ "$SSH_PORT" -gt 65535 ] 2>/dev/null; then
   warn "Invalid SSH port '$SSH_PORT'; falling back to 22/tcp"
   SSH_PORT=22
@@ -2384,6 +3147,7 @@ echo "Force-change users   : ${FORCE_CHANGE_USERS:-none}"
 echo "Prohibited media ext : ${PROHIBITED_MEDIA_EXTS:-review-only}"
 echo "Browser hardening    : $HARDEN_BROWSER"
 echo "Account lockout      : $ENABLE_FAILLOCK"
+echo "README extras        : Hostname=${HOSTNAME_TARGET:-none} PasswordAges=${USER_MAX_AGE_SPECS:-none} Expiry=${USER_EXPIRY_SPECS:-none} Delete=${EXACT_DELETE_PATHS:-none} Rights=${PERMISSION_SPECS:-none}"
 echo "Password Policy      : MinLen=$MIN_LEN MaxDays=$MAX_DAYS MinDays=$MIN_DAYS WarnDays=$WARN_DAYS"
 echo "Run Mode             : FAST_MODE=$FAST_MODE | ALL_MODULES=$ALL_MODULES"
 echo "Training Round 2     : $TRAINING_ROUND2"
@@ -2391,6 +3155,17 @@ echo "FTP login mode       : $FTP_MODE | anon_root=$FTP_ANON_ROOT"
 echo "Protected paths      : $PROTECTED_PATHS"
 echo "README remove/lock   : ${README_REMOVE_USERS:-none} / ${README_LOCK_USERS:-none}"
 echo "README create admins : ${README_CREATE_ADMINS:-none}"
+# "user:group" is accepted too: the group is put first
+cp_group_first() {
+  local s l r known=" ${AUTHORIZED_USERS:-} ${ADMIN_USERS:-} " out=""
+  while IFS= read -r s; do
+    read -r l <<< "${s%%:*}"; read -r r <<< "${s#*:}"
+    if [[ "$s" == *:* && -n "$l" && -n "$r" && "$known" == *" $l "* && "$known" != *" $r "* && "$r" != *[,\ ]* ]]; then s="$r:$l"; fi
+    out="$out${out:+;}$s"
+  done < <(tr ';' '\n' <<< "$1")
+  printf '%s' "$out"
+}
+[ -z "$GROUP_SPECS" ] || GROUP_SPECS=$(cp_group_first "$GROUP_SPECS")
 echo "README group specs   : ${GROUP_SPECS:-none}"
 echo "Reset passwords      : ${RESET_PASSWORD_USERS:-none}"
 echo "Required services    : ${REQUIRED_SERVICES:-none}"
@@ -2424,6 +3199,7 @@ echo -e "${G}====================================================${N}"
   echo "ExtensionPack AutoApprove=$AGGRESSIVE_AUTO SambaGuest=$SAMBA_GUEST_OK"
 } > "$README_REPORT" 2>/dev/null || true
 
+cpx_forensics_wait
 if [ "$NON_INTERACTIVE" != "yes" ] && [ "$SELF_TEST" != "yes" ]; then
   IFS= read -rp "Forensics answers saved and summary checked? Start hardening? [y/N]: " proc_in </dev/tty || exit 1
   if [[ ! "${proc_in,,}" =~ ^(y|yes)$ ]]; then
@@ -2740,12 +3516,6 @@ sec_passwords() {
       [ "$u" != "root" ] && chage -I 30 "$u" 2>/dev/null || true
     done
 
-    # Exact per-user exceptions/requirements from a README.
-    apply_age_specs "$USER_MAX_AGE_SPECS" -M "maximum password age"
-    apply_age_specs "$USER_MIN_AGE_SPECS" -m "minimum password age"
-    apply_age_specs "$USER_WARN_AGE_SPECS" -W "password warning age"
-    apply_expiry_specs
-
     # "Must change password at next login" is a recurring standalone scorer item.
     for u in $FORCE_CHANGE_USERS; do
       if id "$u" >/dev/null 2>&1; then
@@ -2996,7 +3766,6 @@ sec_perms() {
     echo "--- Unowned/ungrouped files ---" >> "$LOG"
     find / -xdev \( -nouser -o -nogroup \) -ls 2>/dev/null >> "$LOG" || true
     if command -v getcap >/dev/null 2>&1; then echo "--- File capabilities ---" >> "$LOG"; getcap -r / 2>/dev/null >> "$LOG" || true; fi
-    apply_permission_specs
     local banner_msg="Authorized uses only. All activity may be monitored and reported."
     printf '%s\n' "$banner_msg" > /etc/issue
     printf '%s\n' "$banner_msg" > /etc/issue.net
@@ -3257,7 +4026,6 @@ sec_files() {
     else
       log "No matching media/archive/installer files found in user/temp locations"
     fi
-    apply_exact_delete_paths
     echo "Report saved at $report"
   fi
 }
@@ -4462,8 +5230,8 @@ sec_guide_108_audit() {
   gsec 25 "APPARMOR" "aa-status 2>/dev/null || systemctl status apparmor --no-pager 2>/dev/null"
   gsec 26 "FIREWALL + NETWORK QUICK AUDIT" "ss -lntup; ufw status verbose 2>/dev/null; ip addr; ip route; systemctl --type=service --state=running --no-pager"
   gsec 27 "DNS / HOSTS" "cat /etc/hosts; hostname; hostnamectl 2>/dev/null; resolvectl status 2>/dev/null || cat /etc/resolv.conf"
-  gsec 28 "USB / REMOVABLE MEDIA" "lsblk; findmnt; dmesg 2>/dev/null | tail -100"
-  gsec 29 "MOUNTED FILE SYSTEMS" "findmnt; mount | head -180"
+  gsec 28 "USB / REMOVABLE MEDIA" "lsblk; findmnt -o TARGET,FSTYPE; dmesg 2>/dev/null | tail -100"
+  gsec 29 "MOUNTED FILE SYSTEMS" "findmnt -o TARGET,FSTYPE | head -180"
   gsec 30 "WORLD-WRITABLE TEMP DIRECTORIES" "ls -ld /tmp /var/tmp; stat -c '%A %a %U:%G %n' /tmp /var/tmp"
   gsec 31 "TMP / DEV SHM SUSPICIOUS FILES" "find /tmp /var/tmp /dev/shm -maxdepth 2 -type f -ls 2>/dev/null | head -180"
   gsec 32 "KERNEL / SECURITY INFO" "uname -r; sysctl -a 2>/dev/null | grep -Ei 'kernel.randomize_va_space|tcp_syncookies|tcp_rfc1337|accept_redirects|accept_source_route|send_redirects|rp_filter|ip_forward' | head -180"
@@ -4493,7 +5261,7 @@ sec_guide_108_audit() {
   gsec 54 "ENVIRONMENT / PATH" "printf 'PATH=%s\\n' \"\$PATH\"; for d in \$(printf '%s' \"\$PATH\" | tr : ' '); do [ -d \"\$d\" ] && stat -c '%A %a %U:%G %n' \"\$d\"; done"
   gsec 55 "LD_PRELOAD" "ls -l /etc/ld.so.preload 2>/dev/null; cat /etc/ld.so.preload 2>/dev/null"
   gsec 56 "CRITICAL CONFIG FILES" "ls -l /etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/sudoers; stat /etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/sudoers"
-  gsec 57 "UNAUTHORIZED MOUNTS / NFS" "cat /etc/fstab; findmnt -t nfs,nfs4 2>/dev/null; systemctl status nfs-server rpcbind --no-pager 2>/dev/null | head -80"
+  gsec 57 "UNAUTHORIZED MOUNTS / NFS" "findmnt --fstab -o TARGET,FSTYPE; findmnt -o TARGET,FSTYPE -t nfs,nfs4,cifs,smb3 2>/dev/null; systemctl status nfs-server rpcbind --no-pager 2>/dev/null | head -80"
   gsec 58 "SAMBA SHARES" "command -v testparm >/dev/null && testparm -s 2>/dev/null; command -v smbclient >/dev/null && smbclient -L localhost -N 2>/dev/null"
   gsec 59 "WEB SERVER CONFIGURATION" "command -v apache2ctl >/dev/null && apache2ctl -S 2>&1; command -v nginx >/dev/null && nginx -T 2>&1 | head -180"
   gsec 60 "FTP" "dpkg -l | grep -Ei 'ftp|vsftpd' || true; systemctl list-unit-files | grep -i ftp || true; grep -E '^(anonymous_enable|local_enable|anon_root|write_enable|chroot_local_user)=' /etc/vsftpd.conf 2>/dev/null"
@@ -5201,23 +5969,62 @@ ext_protected_path() {
   return 1
 }
 
+# Never follow a link in a parent directory or modify the target of a quarantined link.
+ext12_safe_path() {
+  local f="$1" parent
+  [[ "$f" == /* && "$f" != *$'\n'* && "$f" != *$'\r'* ]] || return 1
+  case "$f" in
+    /|*/|*/.|*/..|*/../*|*/./*|*//*|/boot|/boot/*|/dev|/dev/*|/proc|/proc/*|/sys|/sys/*|/run|/run/*|/lib/modules/*|/usr/lib/modules/*|/usr/lib/systemd/systemd|/etc/fstab|/etc/crypttab|/etc/passwd|/etc/group|/etc/shadow|/etc/gshadow|/etc/sudoers|/etc/pam.d/common-*|/etc/default/grub|/etc/ld.so.cache|/etc/machine-id|/var/lib/dpkg/*) return 1 ;;
+  esac
+  parent="${f%/*}"; parent="${parent:-/}"
+  [ "$(realpath -e -- "$parent" 2>/dev/null)" = "$parent" ] || return 1
+  if [ -d "$f" ] && [ ! -L "$f" ]; then
+    case "$f" in
+      /etc/*|/usr/*|/var/*|/home/*|/lib/*|/lib64/*)
+        [[ "$f" =~ ^/[^/]+/[^/]+$ ]] && return 1 ;;
+      /*/*) ;;
+      *) return 1 ;;
+    esac
+    if command -v mountpoint >/dev/null 2>&1 && mountpoint -q -- "$f"; then return 1; fi
+  fi
+  return 0
+}
+
 ext_quarantine() {
-  local f="$1" why="${2:-suspicious}" dest
+  local f="$1" why="${2:-suspicious}" dest parent private=no protected
   [ -e "$f" ] || [ -L "$f" ] || return 1
-  if ext_protected_path "$f"; then
-    ext_todo "quarantine" "Protected path left in place: $f ($why)"
+  if ! ext12_safe_path "$f" || ext_protected_path "$f"; then
+    ext_todo quarantine "Protected or linked path left in place: $f ($why)"
     return 1
   fi
+  if [ -d "$f" ] && [ ! -L "$f" ]; then
+    for protected in ${PROTECTED_PATHS:-} "$CPX_BACKUP_DIR"; do
+      if [[ "$protected" == "$f/"* ]]; then
+        ext_todo quarantine "Kept $f because it contains a protected location"
+        return 1
+      fi
+    done
+  fi
+  [[ "${CPX_BACKUP_DIR:-}" == /* && "$CPX_BACKUP_DIR" != / ]] || return 1
   dest="$CPX_BACKUP_DIR/ext-quarantine$f"
-  mkdir -p "$(dirname "$dest")" 2>/dev/null || return 1
-  [ -e "$dest" ] && dest="$dest.$$.$RANDOM"
-  command -v chattr >/dev/null 2>&1 && chattr -ia -- "$f" 2>/dev/null
-  if mv -f -- "$f" "$dest" 2>/dev/null; then
-    chmod 000 "$dest" 2>/dev/null || true
-    ext_change "quarantine" "$f" "moved to quarantine" "$why -> $dest"
+  parent="${dest%/*}"
+  if [ "$(realpath -m -- "$parent" 2>/dev/null)" != "$parent" ]; then
+    ext_todo quarantine "Unsafe destination for $f. Check the backup folder."
+    return 1
+  fi
+  mkdir -p -- "$parent" 2>/dev/null || return 1
+  while [ -e "$dest" ] || [ -L "$dest" ]; do dest="$dest.$$.$RANDOM"; done
+  # chmod follows symbolic links and changes every name of a hard-linked file.
+  if [ ! -L "$f" ] && { [ -d "$f" ] || [ "$(stat -c %h -- "$f" 2>/dev/null)" = 1 ]; }; then
+    private=yes
+    command -v chattr >/dev/null 2>&1 && chattr -ia -- "$f" 2>/dev/null
+  fi
+  if mv -nT -- "$f" "$dest" 2>/dev/null && [ ! -e "$f" ] && [ ! -L "$f" ]; then
+    if [ "$private" = yes ] && [ ! -L "$dest" ]; then chmod 000 -- "$dest" 2>/dev/null || true; fi
+    ext_change quarantine "$f" "moved to quarantine" "$why -> $dest"
     return 0
   fi
-  ext_fail "quarantine" "Could not move $f ($why)"
+  ext_fail quarantine "Could not move $f ($why)"
   return 1
 }
 
@@ -5983,7 +6790,7 @@ ext_sudo_path_bad() {
 ext_sudoers() {
   command -v visudo >/dev/null 2>&1 || return 0
   local f line lc tmp changed pre ents ent rest runas ru rc bad unknown more rp=')' lp='('
-  local re_baddef='(^|[[:space:],])(visiblepw|setenv|pwfeedback|[!]use_pty|[!]syslog|[!]logfile)([[:space:],=]|$)'
+  local re_baddef='(^|[[:space:],])(visiblepw|setenv|pwfeedback|targetpw|rootpw|runaspw|[!]use_pty|[!]syslog|[!]logfile)([[:space:],=]|$)'
   local -a changed_files=() elist=()
   for f in /etc/sudoers /etc/sudoers.d/*; do
     [ -f "$f" ] || continue
@@ -8175,7 +8982,7 @@ ext_mysql() {
   fi
   [ -n "$out" ] && ext_todo "mysql" "MySQL accounts without a password (locked where possible, set one if the README needs the account): $(printf '%s' "$out" | tr '\n' ' ')"
   out=$(timeout 15 "${cli[@]}" -e "SELECT CONCAT(User,'@',Host) FROM mysql.user WHERE (Super_priv='Y' OR File_priv='Y' OR Grant_priv='Y' OR Shutdown_priv='Y') AND User NOT IN ('root','mysql.session','mysql.sys','mariadb.sys','debian-sys-maint','mysql.infoschema')" 2>/dev/null)
-  [ -n "$out" ] && ext_todo "mysql" "Non-root MySQL accounts with admin privileges (SUPER/FILE/GRANT): $(printf '%s' "$out" | tr '\n' ' ')"
+  [ -n "$out" ] && [ "$(ext7_mysql 'SELECT 1')" != 1 ] && ext_todo "mysql" "Non-root MySQL accounts with admin privileges (SUPER/FILE/GRANT): $(printf '%s' "$out" | tr '\n' ' ')"
   [ -f /etc/mysql/debian.cnf ] && ext_tighten 600 /etc/mysql/debian.cnf
   return 0
 }
@@ -8606,7 +9413,7 @@ ext_audit() {
     [ -e "$real" ] || [ -d "$(dirname "$real")" ] || continue
     rules+=("-w $real -p wa -k cpx_$key")
   done
-  for p in sudo su passwd chsh chfn newgrp gpasswd crontab mount umount pkexec chage usermod useradd userdel groupadd groupdel visudo; do
+  for p in sudo su passwd chsh chfn newgrp gpasswd crontab mount umount pkexec chcon setfacl chacl kmod chage usermod useradd userdel groupadd groupdel visudo; do
     real=$(command -v "$p" 2>/dev/null) || continue
     real=$(readlink -f -- "$real" 2>/dev/null) || continue
     [ -f "$real" ] && rules+=("-a always,exit -F path=$real -F perm=x -F auid>=1000 -F auid!=4294967295 -k cpx_priv")
@@ -9942,7 +10749,7 @@ ext_ssh_sync() {
               "StrictModes yes eq" "MaxSessions 10 max" "ClientAliveInterval 300 max" "ClientAliveCountMax 3 max0" \
               "LogLevel VERBOSE lvl" "MaxStartups 10:30:60 start" "PermitRootLogin no keep" "AllowTcpForwarding no keep" \
               "AllowAgentForwarding no keep" "PermitTunnel no keep" "GatewayPorts no keep" \
-              "KerberosAuthentication no keep" "GSSAPIAuthentication no keep" "UseDNS no eq" \
+              "KerberosAuthentication no keep" "GSSAPIAuthentication no keep" "UseDNS no eq" "KbdInteractiveAuthentication no $(grep -rqE "^[^#]*pam_(google_authenticator|oath|duo|yubico|u2f)" /etc/pam.d 2>/dev/null && echo keep || echo eq)" \
               "PubkeyAuthentication yes keep" "IgnoreUserKnownHosts yes keep"; do
     read -r key target kind <<< "$spec"
     lk="${key,,}"
@@ -14929,6 +15736,1147 @@ sec_ext9_health() {
   return 0
 }
 
+# =====================================================================
+# EXTENSION PACK 10: web server details, PHP limits, database backdoors, mail spying, copied password hashes,
+# sudo password source, switched-off AppArmor profiles, kernel hooks
+# =====================================================================
+CPX10_RAN="no"
+CPX10_TLS_SUITE='HIGH:!aNULL:!eNULL:!MD5:!3DES:!RC4:!DES:!EXP'
+CPX10_PHP_BAD='(allow_url_include|allow_url_fopen|display_errors|display_startup_errors|expose_php|enable_dl|html_errors|register_globals|session[.]use_trans_sid)'
+
+ext10_apache_ok() { timeout 20 apache2ctl configtest >/dev/null 2>&1; }
+ext10_nginx_ok() { timeout 20 nginx -t >/dev/null 2>&1; }
+ext10_pam_ok() { ! ext7_pam_bad "$1" >/dev/null; }
+ext10_named_ok() { timeout 20 named-checkconf >/dev/null 2>&1; }
+ext10_doveconf_ok() { timeout 20 doveconf -n >/dev/null 2>&1; }
+ext10_postfix_ok() { timeout 20 postfix check >/dev/null 2>&1; }
+ext10_fpm_ok() {
+  local v="${1#/etc/php/}"
+  v="php-fpm${v%%/*}"
+  command -v "$v" >/dev/null 2>&1 || return 0
+  timeout 20 "$v" -t >/dev/null 2>&1
+}
+
+# ext10_ssl_weak "SSLProtocol words": true when anything older than TLS 1.2 stays on. Apache reads the words from
+# left to right: a plain word replaces the list, + adds to it and - takes away from it.
+ext10_ssl_weak() {
+  local w on=" " old=" sslv3 tlsv1 tlsv1.1 "
+  local -a words=()
+  read -ra words <<< "${1,,}"
+  for w in "${words[@]}"; do
+    case "$w" in
+      all|+all) on="$old" ;;
+      -all) on=" " ;;
+      -*) on="${on// ${w:1} / }" ;;
+      +*) on="$on${w:1} " ;;
+      *) on=" $w " ;;
+    esac
+  done
+  case "$on" in *" sslv"*|*" tlsv1 "*|*" tlsv1.1 "*) return 0 ;; esac
+  return 1
+}
+
+# ext10_ciphers_weak "cipher list": true when the list switches a broken cipher on (words with ! or - take one away).
+ext10_ciphers_weak() {
+  local w
+  local -a words=()
+  IFS=$': ,"\'' read -ra words <<< "${1,,}"
+  for w in "${words[@]}"; do
+    case "$w" in ''|'!'*|-*) continue ;; esac
+    [[ "$w" =~ (^|[-+])(all|complementofall|low|exp|export|export40|export56|null|enull|anull|adh|aecdh|rc4|rc2|des|3des|md5|idea|seed|sslv2)([-+]|$) ]] && return 0
+  done
+  return 1
+}
+
+# Adds the settings of a small file one line at a time and keeps the lines that the server accepts.
+# $1 = new file, $2 = check, lines on file descriptor 3
+ext10_try_lines() {
+  local f="$1" chk="$2" line keep=""
+  while IFS= read -r line <&3; do
+    [ -n "$line" ] || continue
+    printf '%s%s\n' "$keep" "$line" > "$f"
+    "$chk" && keep="$keep$line"$'\n'
+  done
+  if [ -z "$keep" ]; then rm -f -- "$f"; return 1; fi
+  printf '%s' "$keep" > "$f"
+  chmod 644 "$f"
+  return 0
+}
+
+ext10_apache() {
+  local f=/etc/apache2/conf-available/cpx10-hardening.conf v ch=0
+  command -v apache2ctl >/dev/null 2>&1 && [ -d /etc/apache2 ] && ext10_apache_ok || return 0
+  if [ ! -f "$f" ]; then
+    cat > "$f" <<'CPX10AP'
+# CPX10 Apache hardening (remove with: a2disconf cpx10-hardening)
+LimitRequestLine 8190
+LimitRequestFields 100
+LimitRequestFieldSize 8190
+<IfModule mod_reqtimeout.c>
+  RequestReadTimeout header=20-40,MinRate=500 body=20,MinRate=500
+</IfModule>
+<IfModule mod_ssl.c>
+  SSLInsecureRenegotiation off
+  SSLCompression off
+</IfModule>
+<IfModule mod_headers.c>
+  Header always unset X-Powered-By
+  Header unset X-Powered-By
+  Header always setifempty Permissions-Policy "geolocation=(), microphone=(), camera=()"
+  Header always setifempty Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+  Header always set Strict-Transport-Security "max-age=31536000" "expr=%{HTTPS} == 'on'"
+  Header edit Set-Cookie "(?i)^((?!.*(httponly|csrf|xsrf)).*)$" "$1; HttpOnly"
+  Header always edit Set-Cookie "(?i)^((?!.*(httponly|csrf|xsrf)).*)$" "$1; HttpOnly"
+</IfModule>
+# Folders for uploaded files never run programs
+<DirectoryMatch "/(uploads?|sites/[^/]+/files)(/|$)">
+  <FilesMatch "[.](ph(p[0-9]?|tml|ar|ps)|pl|py|cgi|sh)$">
+    Require all denied
+  </FilesMatch>
+</DirectoryMatch>
+CPX10AP
+    if ext_may_destroy && ! ext6_wanted jetpack xmlrpc; then
+      printf '# Password guessing through WordPress\n<Files "xmlrpc.php">\n  Require all denied\n</Files>\n' >> "$f"
+    fi
+    chmod 644 "$f"
+    a2enconf -q cpx10-hardening >/dev/null 2>&1
+    if ext10_apache_ok; then
+      ext_change apache10 "$f" "created" "request limits, HTTPS and cookie headers, no scripts in upload folders"; ch=1
+    else
+      a2disconf -q cpx10-hardening >/dev/null 2>&1
+      rm -f -- "$f"
+      ext_fail apache10 "Apache did not accept the extra hardening file; removed"
+    fi
+  fi
+  for f in /etc/apache2/apache2.conf /etc/apache2/sites-available/*.conf /etc/apache2/conf-available/*.conf /etc/apache2/mods-available/ssl.conf; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    if ! ext6_wanted proxy squid; then
+      ext6_sed "$f" apache10 "open web proxy closed (ProxyRequests Off)" ext10_apache_ok 's/^([[:space:]]*ProxyRequests[[:space:]]+)On/\1Off/I' && ch=1
+    fi
+    while IFS= read -r v <&3; do
+      ext10_ssl_weak "$v" || continue
+      ext6_sed "$f" apache10 "old TLS versions off" ext10_apache_ok 's/^([[:space:]]*)SSLProtocol[[:space:]].*$/\1SSLProtocol -all +TLSv1.2 +TLSv1.3/I' && ch=1
+      break
+    done 3< <(sed -nE 's/^[[:space:]]*SSLProtocol[[:space:]]+([^#]*).*$/\1/Ip' "$f")
+    while IFS= read -r v <&3; do
+      ext10_ciphers_weak "$v" || continue
+      ext6_sed "$f" apache10 "broken ciphers off" ext10_apache_ok "s/^([[:space:]]*)SSLCipherSuite[[:space:]].*\$/\1SSLCipherSuite $CPX10_TLS_SUITE/I" && ch=1
+      break
+    done 3< <(sed -nE 's/^[[:space:]]*SSLCipherSuite[[:space:]]+([^#]*).*$/\1/Ip' "$f")
+    ext_comment_lines "$f" apache10 ext_hta_line_bad && ch=1
+  done
+  [ "$ch" -eq 1 ] && systemctl is-active --quiet apache2 2>/dev/null && { systemctl reload apache2 >/dev/null 2>&1 || systemctl restart apache2 >/dev/null 2>&1; }
+  return 0
+}
+
+ext10_nginx() {
+  local f=/etc/nginx/conf.d/99-cpx10-limits.conf v ch=0
+  command -v nginx >/dev/null 2>&1 && [ -d /etc/nginx/conf.d ] && ext10_nginx_ok || return 0
+  if [ ! -e "$f" ] && ext10_try_lines "$f" ext10_nginx_ok 3<<'CPX10NX'
+client_body_timeout 15s;
+client_header_timeout 15s;
+send_timeout 15s;
+large_client_header_buffers 4 16k;
+limit_conn_zone $binary_remote_addr zone=cpxaddr:10m;
+limit_conn cpxaddr 50;
+fastcgi_hide_header X-Powered-By;
+proxy_hide_header X-Powered-By;
+map $https $cpx_hsts { on "max-age=31536000"; default ""; }
+add_header Strict-Transport-Security $cpx_hsts always;
+add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
+add_header Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" always;
+CPX10NX
+  then ext_change nginx10 "$f" "created" "time and connection limits, HTTPS header, PHP version hidden"; ch=1; fi
+  for f in /etc/nginx/nginx.conf /etc/nginx/sites-available/* /etc/nginx/conf.d/*.conf; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    ext6_wanted webdav || { ext6_sed "$f" nginx10 "writing through WebDAV off" ext10_nginx_ok 's/^([[:space:]]*dav_methods)[[:space:]]+[^;]*;/\1 off;/' && ch=1; }
+    while IFS= read -r v <&3; do
+      ext10_ciphers_weak "$v" || continue
+      ext6_sed "$f" nginx10 "broken ciphers off" ext10_nginx_ok "s/^([[:space:]]*)ssl_ciphers[[:space:]][^;]*;/\1ssl_ciphers $CPX10_TLS_SUITE;/" && ch=1
+      break
+    done 3< <(sed -nE 's/^[[:space:]]*ssl_ciphers[[:space:]]+([^;]*);.*$/\1/p' "$f")
+    grep -Eq '^[^#]*location[[:space:]]+~[*]?[[:space:]]+/\\[.]([[:space:](]|$)' "$f" || { ext6_sed "$f" nginx10 "hidden files (.git, .env, .htpasswd) are not sent" ext10_nginx_ok 's/^([[:space:]]*)server[[:space:]]*[{][[:space:]]*$/&\n\1    location ~ \/\\.(?!well-known) { deny all; }/' && ch=1; }
+  done
+  [ "$ch" -eq 1 ] && systemctl is-active --quiet nginx 2>/dev/null && systemctl reload nginx >/dev/null 2>&1
+  return 0
+}
+
+# ext10_php_clean FILE CHECK: dangerous switches in an ini file or a PHP-FPM pool, and an emptied
+# disable_functions line that would undo the list in php.ini.
+ext10_php_clean() {
+  ext6_sed "$1" php10 "dangerous PHP switches off" "$2" \
+    -e "s/^([[:space:]]*$CPX10_PHP_BAD[[:space:]]*=[[:space:]]*)\"?(on|yes|true|1|stdout)\"?[[:space:]]*(;.*)?\$/\1Off/I" \
+    -e "s/^([[:space:]]*php_(admin_)?(flag|value)[[]$CPX10_PHP_BAD[]][[:space:]]*=[[:space:]]*)\"?(on|yes|true|1|stdout)\"?[[:space:]]*(;.*)?\$/\1off/I" \
+    -e 's/^[[:space:]]*((php_admin_value[[])?disable_functions[]]?[[:space:]]*=[[:space:]]*("")?[[:space:]]*)$/; CPX-disabled: \1/I'
+}
+
+# ext10_php_cap FILE KEY MAX: a limit that is missing its number, off (0 or -1) or far too high gets MAX.
+ext10_php_cap() {
+  local cur n
+  cur=$(sed -nE "s/^[[:space:]]*${2//./[.]}[[:space:]]*=[[:space:]]*\"?(-?[0-9]+[KMGkmg]?).*\$/\1/p" "$1" | tail -n 1)
+  [ -n "$cur" ] || return 1
+  n="${cur%[KMGkmg]}"
+  case "$cur" in *[Gg]) n=$((n * 1024)) ;; *[Kk]) n=$((n / 1024)) ;; *[Mm]|*[!0-9-]*) ;; *) [ "${3%M}" != "$3" ] && n=$((n / 1048576)) ;; esac
+  if [[ "$cur" == -* ]] || [ "$n" -eq 0 ] || [ "$n" -gt "$((${3%M} * 4))" ]; then ext_kv "$1" "$2" "$3" " = " php10; return $?; fi
+  return 1
+}
+
+ext10_php() {
+  local ini d f uploads="unknown" ch svc
+  local -a roots=() restart=()
+  mapfile -t roots < <(ext_webroots)
+  for ini in /etc/php/*/apache2/php.ini /etc/php/*/fpm/php.ini /etc/php/*/cgi/php.ini; do
+    [ -f "$ini" ] || continue
+    d="${ini%/php.ini}"; ch=0
+    ext_kv "$ini" html_errors Off " = " php10 && ch=1
+    ext_kv "$ini" session.use_trans_sid 0 " = " php10 && ch=1
+    ext_kv "$ini" zend.exception_ignore_args On " = " php10 && ch=1
+    ext_kv "$ini" zend.assertions -1 " = " php10 && ch=1
+    ext_kv "$ini" register_argc_argv Off " = " php10 && ch=1
+    ext_kv "$ini" mysqli.allow_local_infile Off " = " php10 && ch=1
+    ext10_php_cap "$ini" memory_limit 256M && ch=1
+    ext10_php_cap "$ini" post_max_size 16M && ch=1
+    ext10_php_cap "$ini" upload_max_filesize 16M && ch=1
+    ext10_php_cap "$ini" max_execution_time 60 && ch=1
+    ext10_php_cap "$ini" max_input_time 60 && ch=1
+    # Uploads go off only when no page of any site handles them
+    if [ "$uploads" = unknown ]; then
+      uploads=yes
+      if [ "${#roots[@]}" -gt 0 ] && { timeout 30 grep -rqsIiE --include='*.php' --include='*.html' --include='*.inc' 'move_uploaded_file|[$]_FILES|type=.?file|wp-includes' "${roots[@]}"; [ $? -eq 1 ]; }; then uploads=no; fi
+      ext6_wanted upload wordpress drupal joomla nextcloud moodle phpmyadmin roundcube && uploads=yes
+    fi
+    [ "$uploads" = no ] && ext_may_destroy && ext_kv "$ini" file_uploads Off " = " php10 && ch=1
+    for f in "$d"/conf.d/*.ini; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      ext10_php_clean "$f" "" && ch=1
+    done
+    for f in "$d"/pool.d/*.conf; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      ext10_php_clean "$f" ext10_fpm_ok && ch=1
+      ext6_sed "$f" php10 "PHP only answers this computer" ext10_fpm_ok \
+        -e 's/^([[:space:]]*listen[[:space:]]*=[[:space:]]*)(0[.]0[.]0[.]0:|[[]::[]]:|[*]:)?([0-9]+)[[:space:]]*$/\1127.0.0.1:\3/' \
+        -e 's/^([[:space:]]*listen[.]mode[[:space:]]*=[[:space:]]*)0?666[[:space:]]*$/\10660/' && ch=1
+    done
+    if [ "$ch" -eq 1 ]; then
+      case "$d" in */apache2) restart+=(apache2) ;; */fpm) svc="${d#/etc/php/}"; restart+=("php${svc%%/*}-fpm") ;; esac
+    fi
+  done
+  if [ "${#roots[@]}" -gt 0 ]; then
+    while IFS= read -r -d '' f <&3; do ext10_php_clean "$f" ""; done 3< <(find -H "${roots[@]}" -xdev -maxdepth 12 -type f -name .user.ini -print0 2>/dev/null)
+  fi
+  while IFS= read -r svc <&3; do
+    [ -n "$svc" ] || continue
+    systemctl try-restart "$svc" >/dev/null 2>&1 || ext_fail php10 "$svc did not restart after its PHP settings changed"
+  done 3< <(printf '%s\n' "${restart[@]}" | sort -u)
+  return 0
+}
+
+ext10_mysql() {
+  local dir n dl who spec p done ver
+  [ "$(ext7_mysql 'SELECT 1')" = 1 ] || return 0
+  dir=$(ext7_mysql 'SELECT @@plugin_dir'); dir="${dir%/}"
+  # Functions from a library file can run any command as the database user
+  while IFS=$'\t' read -r n dl <&3; do
+    [[ "$n" =~ ^[A-Za-z0-9_]+$ ]] && [[ "$dl" != */* ]] || continue
+    if [[ ! "${n,,} ${dl,,}" =~ (sys_(exec|eval|get|set|bineval)|udf_sys|raptor|do_system|cmdshell|backdoor|shell) ]]; then
+      [ -f "$dir/$dl" ] && ! ext_pkg_owned "$dir/$dl" || continue
+    fi
+    if ext_may_destroy && ! ext_tool_required "$n" && ext7_mysql "DROP FUNCTION \`$n\`" >/dev/null; then
+      ext_change mysql10 "function $n" "removed" "it runs commands through $dl"
+      [ -f "$dir/$dl" ] && ! ext_pkg_owned "$dir/$dl" && ext_quarantine "$dir/$dl" "library that runs commands from the database"
+    else ext_todo mysql10 "Database function that can run commands: $n (library $dl). Remove it with DROP FUNCTION $n"; fi
+  done 3< <(ext7_mysql 'SELECT name, dl FROM mysql.func')
+  # Website accounts keep their data rights, but not the rights to read files, stop the server or make accounts
+  while IFS=$'\t' read -r who spec <&3; do
+    case "$who" in ''|root|mysql|mysql.*|mariadb.sys|debian-sys-maint) continue ;; esac
+    if ext_tool_required "$who" || ext_word_in "$who" "${ADMIN_USERS:-}" || ! ext_may_destroy; then
+      ext_todo mysql10 "Database account $spec has administrator rights. Check whether it needs them"; continue
+    fi
+    done=0
+    for p in FILE SUPER SHUTDOWN PROCESS RELOAD 'CREATE USER' 'GRANT OPTION'; do ext7_mysql "REVOKE $p ON *.* FROM $spec" >/dev/null && done=1; done
+    [ "$done" -eq 1 ] && ext_change mysql10 "$spec" "administrator rights removed" "FILE, SUPER, SHUTDOWN, PROCESS, RELOAD, CREATE USER, GRANT"
+  done 3< <(ext7_mysql "SELECT User, CONCAT(QUOTE(User),'@',QUOTE(Host)) FROM mysql.user WHERE File_priv='Y' OR Super_priv='Y' OR Shutdown_priv='Y' OR Create_user_priv='Y' OR Grant_priv='Y'")
+  while IFS=$'\t' read -r who spec <&3; do
+    case "$who" in root|mysql.*|mariadb.sys|debian-sys-maint) continue ;; esac
+    if ext_may_destroy && ext7_mysql "REVOKE ALL PRIVILEGES ON mysql.* FROM $spec" >/dev/null; then ext_change mysql10 "$spec" "access to the account tables removed" "database mysql"
+    else ext_todo mysql10 "Database account $spec may change the account tables (database mysql)"; fi
+  done 3< <(ext7_mysql "SELECT User, CONCAT(QUOTE(User),'@',QUOTE(Host)) FROM mysql.db WHERE Db='mysql'")
+  ext7_mysql 'FLUSH PRIVILEGES' >/dev/null
+  # Passwords of new accounts must be long and mixed
+  ver=$(ext7_mysql 'SELECT VERSION()')
+  if [[ "$ver" == *MariaDB* ]]; then
+    [ "$(ext7_mysql "SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME='simple_password_check' AND PLUGIN_STATUS='ACTIVE'")" = 0 ] &&
+      ext7_mysql "INSTALL SONAME 'simple_password_check'" >/dev/null && ext_change mysql10 "MariaDB" "password check on" "simple_password_check"
+  elif [[ "$ver" =~ ^(8|9)[.] ]]; then
+    if [ "$(ext7_mysql "SELECT COUNT(*) FROM mysql.component WHERE component_urn LIKE '%validate_password%'")" = 0 ] && ext7_mysql "INSTALL COMPONENT 'file://component_validate_password'" >/dev/null; then
+      ext_change mysql10 "MySQL" "password check on" "validate_password"
+    fi
+    ext7_mysql "SET PERSIST validate_password.policy=MEDIUM; SET PERSIST validate_password.length=12; SET PERSIST password_history=5" >/dev/null
+  fi
+  return 0
+}
+
+ext10_pg() { (cd / && timeout 15 runuser -u postgres -- psql -tAc "$1" 2>/dev/null < /dev/null); }
+ext10_postgres() {
+  local r g
+  command -v psql >/dev/null 2>&1 && [ "$(ext10_pg 'SELECT 1')" = 1 ] || return 0
+  while IFS= read -r r <&3; do
+    [[ "$r" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || continue
+    if ext_may_destroy && ! ext_tool_required "$r" && ! ext_word_in "$r" "${ADMIN_USERS:-}" && ext10_pg "ALTER ROLE \"$r\" NOSUPERUSER NOCREATEROLE NOREPLICATION NOBYPASSRLS" >/dev/null; then
+      ext_change postgresql10 "$r" "administrator rights removed" "was a superuser"
+    else ext_todo postgresql10 "PostgreSQL account $r is a superuser. Check whether it needs that"; fi
+  done 3< <(ext10_pg "SELECT rolname FROM pg_roles WHERE rolsuper AND rolname<>'postgres'")
+  while IFS='|' read -r r g <&3; do
+    [[ "$r" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] && [[ "$g" =~ ^pg_[a-z_]+$ ]] || continue
+    if ext_may_destroy && ! ext_tool_required "$r" && ext10_pg "REVOKE $g FROM \"$r\"" >/dev/null; then ext_change postgresql10 "$r" "right removed" "$g (files or programs of the server)"
+    else ext_todo postgresql10 "PostgreSQL account $r may use files or programs of the server ($g)"; fi
+  done 3< <(ext10_pg "SELECT m.rolname, g.rolname FROM pg_auth_members a JOIN pg_roles m ON m.oid=a.member JOIN pg_roles g ON g.oid=a.roleid WHERE g.rolname IN ('pg_execute_server_program','pg_write_server_files','pg_read_server_files') AND m.rolname<>'postgres' AND m.rolname NOT LIKE 'pg\_%'")
+  return 0
+}
+
+# Entries of Postfix' master.cf that hand mail to a shell or to a program in a folder where everybody can write.
+ext10_master_fix() {
+  awk '
+    function flush(   i, all) {
+      for (i = 1; i <= n; i++) all = all " " buf[i]
+      bad = (all ~ /(argv|command)[ \t]*=[^#]*((\/tmp|\/var\/tmp|\/dev\/shm|\/home)\/|(ba|da|z)?sh[ \t]+-(c|i)|\/dev\/tcp|[ \/]n(c|cat|etcat)[ \t])/)
+      for (i = 1; i <= n; i++) print (bad ? "# CPX-disabled: " : "") buf[i]
+      n = 0
+    }
+    /^[ \t]*#/ || /^[ \t]*$/ { flush(); print; next }
+    /^[^ \t]/ { flush() }
+    { buf[++n] = $0 }
+    END { flush() }' "$1"
+}
+
+ext10_mail() {
+  local f k v tmp prev ch=0
+  if command -v postconf >/dev/null 2>&1 && [ -f /etc/postfix/main.cf ]; then
+    prev=$(mktemp /tmp/cpx.XXXXXX) || return 1
+    cat /etc/postfix/main.cf > "$prev"
+    ext_backup /etc/postfix/main.cf
+    for k in always_bcc sender_bcc_maps recipient_bcc_maps; do
+      v=$(postconf -h "$k" 2>/dev/null)
+      [ -n "$v" ] || continue
+      if ext_may_destroy && ! ext6_wanted archive bcc && postconf -e "$k ="; then ext_change mail10 "postfix $k" "removed" "every mail was also sent to: $v"; ch=1
+      else ext_todo mail10 "Postfix sends a secret copy of mail ($k = $v). Remove it unless the README asks for it"; fi
+    done
+    v=$(postconf -h relay_domains 2>/dev/null)
+    case "$v" in '*'|*static:*|*'/.*/'*) postconf -e 'relay_domains =' && { ext_change mail10 "postfix relay_domains" "open relay closed" "was: $v"; ch=1; } ;; esac
+    [ "$(postconf -h default_privs 2>/dev/null)" = root ] && postconf -e 'default_privs = nobody' && { ext_change mail10 "postfix default_privs" "nobody" "mail programs ran as root"; ch=1; }
+    [ "$(postconf -h message_size_limit 2>/dev/null)" = 0 ] && postconf -e 'message_size_limit = 26214400' && { ext_change mail10 "postfix message_size_limit" "25 MB" "was unlimited"; ch=1; }
+    [ "$(postconf -h mynetworks_style 2>/dev/null)" = class ] && postconf -e 'mynetworks_style = host' && { ext_change mail10 "postfix mynetworks_style" "host" "trusted the whole address class"; ch=1; }
+    case "$(postconf -h smtpd_recipient_restrictions 2>/dev/null)" in permit|'permit '*) postconf -e 'smtpd_recipient_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination' && { ext_change mail10 "postfix smtpd_recipient_restrictions" "strangers may not relay"; ch=1; } ;; esac
+    v=$(postconf -h smtpd_sasl_security_options 2>/dev/null)
+    [ "$(postconf -h smtpd_sasl_auth_enable 2>/dev/null)" = yes ] && [[ "$v" != *noanonymous* ]] && postconf -e 'smtpd_sasl_security_options = noanonymous' && { ext_change mail10 "postfix" "logins without a name refused"; ch=1; }
+    if [ "$ch" -eq 1 ] && ! ext10_postfix_ok; then
+      cat "$prev" > /etc/postfix/main.cf; ch=0
+      ext_fail mail10 "postfix check failed after the changes; restored main.cf"
+    fi
+    f=/etc/postfix/master.cf
+    if [ -f "$f" ] && ext10_master_fix "$f" > "$prev" && [ -s "$prev" ] && ! cmp -s "$prev" "$f"; then
+      if ext_may_destroy; then
+        tmp=$(cat "$f"); ext_backup "$f"
+        cat "$prev" > "$f"
+        if ext10_postfix_ok; then ext_change mail10 "$f" "entry switched off" "it handed mail to a shell or to a program in a public folder"; ch=1
+        else printf '%s\n' "$tmp" > "$f"; ext_fail mail10 "postfix check failed; restored $f"; fi
+      else ext_todo mail10 "$f hands mail to a shell or to a program in a public folder"; fi
+    fi
+    rm -f -- "$prev"
+    [ "$ch" -eq 1 ] && systemctl try-restart postfix >/dev/null 2>&1
+  fi
+  f=/etc/exim4/update-exim4.conf.conf
+  if [ -f "$f" ] && command -v update-exim4.conf >/dev/null 2>&1; then
+    if ext6_sed "$f" mail10 "open relay closed" "" -e "s/^(dc_relay_nets=)['\"]?.*(0[.]0[.]0[.]0|[*]|::\/0).*\$/\1''/" -e "s/^(dc_relay_domains=)['\"]?[*].*\$/\1''/"; then
+      update-exim4.conf >/dev/null 2>&1; ext_restart_or_restore exim4 "$f"
+    fi
+  fi
+  if command -v doveconf >/dev/null 2>&1; then
+    ch=0
+    for f in /etc/dovecot/dovecot.conf /etc/dovecot/conf.d/*.conf; do
+      [ -f "$f" ] || continue
+      ext6_sed "$f" mail10 "passwords no longer written to the log, no anonymous login" ext10_doveconf_ok \
+        -e 's/^([[:space:]]*(auth_debug|auth_debug_passwords|auth_verbose_passwords|mail_debug)[[:space:]]*=[[:space:]]*)(yes|plain|sha1)([[:space:]:].*)?$/\1no/' \
+        -e '/^[[:space:]]*auth_mechanisms[[:space:]]*=/s/[[:space:]]+anonymous([[:space:]]|$)/\1/' && ch=1
+    done
+    [ "$ch" -eq 1 ] && systemctl try-restart dovecot >/dev/null 2>&1
+  fi
+  return 0
+}
+
+ext10_dns() {
+  local f=/etc/bind/named.conf.options line key ch=0
+  [ -f "$f" ] && command -v named-checkconf >/dev/null 2>&1 && ext10_named_ok || return 0
+  while IFS= read -r line <&3; do
+    key="${line%% *}"
+    grep -Eq "^[^#/]*(^|[[:space:]])$key[[:space:]]" "$f" && continue
+    ext6_sed "$f" dns10 "set $key" ext10_named_ok "0,/^[[:space:]]*options[[:space:]]*[{][[:space:]]*\$/s//&\\n\\t$line/" && ch=1
+  done 3<<'CPX10DNS'
+hostname none;
+server-id none;
+minimal-responses yes;
+rate-limit { responses-per-second 10; window 5; };
+CPX10DNS
+  [ "$ch" -eq 1 ] && { systemctl reload named >/dev/null 2>&1 || systemctl reload bind9 >/dev/null 2>&1; }
+  return 0
+}
+
+ext10_login() {
+  local f
+  for f in /etc/pam.d/*; do
+    [ -f "$f" ] && [ ! -L "$f" ] && grep -Eq '^[^#]*pam_rhosts(_auth)?[.]so' "$f" || continue
+    ext6_sed "$f" pam10 "no login without a password from trusted computers" ext10_pam_ok 's/^([^#]*pam_rhosts(_auth)?[.]so.*)$/# CPX-disabled: \1/' || ext_todo pam10 "$f accepts logins from trusted computers without a password (pam_rhosts)"
+  done
+  ext6_sed /etc/security/capability.conf pam10 "extra rights at login removed" "" 's/^([[:space:]]*(cap_[a-z_]+|all|\^cap_[a-z_]+)[[:space:],].*)$/# CPX-disabled: \1/'
+  return 0
+}
+
+ext10_kernel() {
+  local f=/etc/sysctl.d/99-zz-cpx10.conf k v p cur max ch=0 line
+  # mmap_rnd_bits: the kernel refuses a number above its limit, so the highest one that it takes is kept
+  for line in dev.tty.legacy_tiocsti=0 vm.mmap_rnd_bits=32 vm.mmap_rnd_compat_bits=16; do
+    k="${line%%=*}"; v="${line#*=}"; p="/proc/sys/${k//.//}"
+    [ -w "$p" ] || continue
+    cur=$(cat "$p" 2>/dev/null)
+    [[ "$cur" =~ ^[0-9]+$ ]] || continue
+    if [ "$cur" != "$v" ]; then
+      case "$k" in vm.*) for max in "$v" 30 28 24 18 11; do [ "$max" -gt "$cur" ] || break; echo "$max" 2>/dev/null > "$p" && break; done ;; *) echo "$v" 2>/dev/null > "$p" ;; esac
+      v=$(cat "$p" 2>/dev/null)
+      [ "$v" != "$cur" ] && ext_change kernel10 "$k" "set" "$cur -> $v" && ch=1
+    fi
+    grep -qs "^$k[[:space:]]*=[[:space:]]*$v\$" "$f" || printf '%s = %s\n' "$k" "$v" >> "$f"
+  done
+  [ -f "$f" ] && chmod 644 "$f"
+  # A program that the kernel starts for every device event
+  p=/sys/kernel/uevent_helper
+  if [ -w "$p" ] && [ -n "$(tr -d '[:space:]' < "$p" 2>/dev/null)" ]; then
+    cur=$(cat "$p"); echo > "$p"; ext_change kernel10 "$p" "emptied" "the kernel started: $cur"
+  fi
+  # File types that start a program from a public folder
+  for p in /proc/sys/fs/binfmt_misc/*; do
+    [ -f "$p" ] || continue
+    cur=$(sed -n 's/^interpreter //p' "$p" 2>/dev/null)
+    case "$cur" in /tmp/*|/var/tmp/*|/dev/shm/*|/home/*|/root/*) echo -1 > "$p" 2>/dev/null && ext_change kernel10 "$p" "removed" "file type that starts $cur" ;; esac
+  done
+  return 0
+}
+
+# Profiles that somebody switched off. Ubuntu itself switches off the ones for Firefox and rsyslog.
+ext10_apparmor() {
+  local l b p
+  command -v apparmor_parser >/dev/null 2>&1 && systemctl is-active --quiet apparmor 2>/dev/null || return 0
+  for l in /etc/apparmor.d/disable/*; do
+    [ -e "$l" ] || [ -L "$l" ] || continue
+    b="${l##*/}"; p="/etc/apparmor.d/$b"
+    case "$b" in usr.bin.firefox|usr.sbin.rsyslogd) continue ;; esac
+    [ -f "$p" ] && ! ext_tool_required "$b" || continue
+    if ! ext_may_destroy; then ext_todo apparmor10 "The protection profile $b is switched off ($l)"; continue; fi
+    rm -f -- "$l"
+    if timeout 30 apparmor_parser -r "$p" >/dev/null 2>&1; then ext_change apparmor10 "$b" "protection profile on again"
+    else ln -s "$p" "$l"; ext_todo apparmor10 "The protection profile $b is switched off and did not load"; fi
+  done
+  return 0
+}
+
+ext10_webapps() {
+  local f
+  local -a roots=()
+  mapfile -t roots < <(ext_webroots; for f in /opt /srv; do [ -d "$f" ] && echo "$f"; done)
+  [ "${#roots[@]}" -gt 0 ] || return 0
+  while IFS= read -r -d '' f <&3; do
+    ext_pkg_owned "$f" && continue
+    case "${f##*/}" in
+      *settings*.py)
+        # Without debug mode Django only answers for the names in ALLOWED_HOSTS
+        if grep -Eq "^[[:space:]]*ALLOWED_HOSTS[[:space:]]*=[[:space:]]*[[(][^])]*['\"]" "$f"; then
+          ext6_sed "$f" web10 "Django debug pages off" "" 's/^([[:space:]]*DEBUG[[:space:]]*=[[:space:]]*)True/\1False/'
+        elif grep -Eq '^[[:space:]]*DEBUG[[:space:]]*=[[:space:]]*True' "$f"; then ext_todo web10 "Django shows its settings to visitors ($f). Put the site name in ALLOWED_HOSTS and set DEBUG = False"; fi ;;
+      defines.inc.php) ext6_sed "$f" web10 "PrestaShop debug mode off" ext6_php_ok "s/(define[(]['\"]_PS_MODE_DEV_['\"],[[:space:]]*)true/\1false/" ;;
+      *.py) ext6_sed "$f" web10 "Flask debugger off (visitors could run code); restart the app" "" 's/([.]run[(][^#]*debug[[:space:]]*=[[:space:]]*)True/\1False/' ;;
+    esac
+  done 3< <(timeout 40 find -H "${roots[@]}" -xdev -maxdepth 7 \( -name node_modules -o -name site-packages -o -name dist-packages \) -prune -o -type f -size -400k \( -name '*.py' -o -name defines.inc.php \) -print0 2>/dev/null | xargs -0 -r grep -lZE 'DEBUG[[:space:]]*=[[:space:]]*True|debug[[:space:]]*=[[:space:]]*True|_PS_MODE_DEV_' 2>/dev/null)
+  return 0
+}
+
+# Lines of /etc/shadow or of the "unshadow" tool in other files: somebody copied the password hashes to guess them.
+CPX10_HASH_RE='^[a-zA-Z_][a-zA-Z0-9_.-]*:[$](y|gy|7|6|5|1|2[abxy])[$][^:]{12,}:[0-9]*:[0-9]*:'
+ext10_hash_files() {
+  local d
+  local -a dirs=()
+  for d in /home /root /tmp /var/tmp /dev/shm /opt /srv /var/www /usr/local /mnt /media; do [ -d "$d" ] && dirs+=("$d"); done
+  { timeout 60 find "${dirs[@]}" -xdev \( -path "${CPX_BACKUP_DIR:-/nonexistent}" -o -name .cache \) -prune -o -type f -size -2048k -print0 2>/dev/null
+    find /etc -xdev -maxdepth 2 -type f ! -name shadow ! -name shadow- -print0 2>/dev/null
+  } | xargs -0 -r grep -lZIE "$CPX10_HASH_RE" 2>/dev/null
+}
+ext10_hashes() {
+  local f n=0
+  while IFS= read -r -d '' f <&3; do
+    ext_protected_path "$f" && continue
+    n=$((n + 1))
+    if ext_may_destroy && ext_quarantine "$f" "copy of the password hashes"; then continue; fi
+    ext_todo creds10 "Copy of the password hashes: $f"
+  done 3< <(ext10_hash_files)
+  [ "$n" -gt 0 ] && ext_todo creds10 "The password hashes were copied ($n file(s)), so somebody may know the passwords. Change all of them, also your own"
+  return 0
+}
+
+sec_ext10_aggressive() {
+  local step
+  [ "${SELF_TEST:-no}" != yes ] && [ "${AUDIT_ONLY:-no}" != yes ] && [ "${CPX_RAN:-no}" = yes ] || return 0
+  echo -e "\n${Y}=== Extension Pack 10: web and PHP details, database backdoors, mail spying, copied password hashes, kernel hooks ===${N}"
+  for step in ext10_login ext10_apache ext10_nginx ext10_php ext10_mysql ext10_postgres ext10_mail ext10_dns ext10_kernel ext10_apparmor ext10_webapps ext10_hashes; do
+    "$step" || ext_fail "$step" "This step stopped early"
+  done
+  CPX10_RAN=yes
+  return 0
+}
+
+# Exact wishes from the README. They go last: general rules of earlier steps would change them back.
+ext10_age_spec() {
+  local u d
+  u=$(trim_ws "${1%%:*}"); d=$(trim_ws "${1#*:}")
+  if id "$u" >/dev/null 2>&1 && [[ "$d" =~ ^[1-9][0-9]{0,4}$ ]]; then
+    ext_unexpire "$u" "$d" || true
+    chage -M "$d" "$u" >/dev/null 2>&1 && { ext_change readme "$u" "password expires after $d days"; return 0; }
+  fi
+  ext_todo readme "Password age from the README was not set: $1 (write it as user:days)"
+}
+ext10_expiry_spec() {
+  local u d
+  u=$(trim_ws "${1%%:*}"); d=$(trim_ws "${1#*:}")
+  if id "$u" >/dev/null 2>&1 && [[ "$d" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}|-1)$ ]] && chage -E "$d" "$u" >/dev/null 2>&1; then ext_change readme "$u" "account expires" "$d"
+  else ext_todo readme "Account expiry from the README was not set: $1 (write it as user:YYYY-MM-DD)"; fi
+}
+ext10_permission_spec() {
+  local path owner group mode before prior who
+  IFS='|' read -r path owner group mode <<< "$1"
+  path=$(trim_ws "$path"); owner=$(trim_ws "$owner"); group=$(trim_ws "$group"); mode=$(trim_ws "$mode")
+  who="$owner${group:+:$group}"
+  if [ -z "$who$mode" ] || [ -L "$path" ] || ! ext12_safe_path "$path" || ext_protected_path "$path" ||
+     { [ ! -d "$path" ] && { [ ! -f "$path" ] || [ "$(stat -c %h -- "$path" 2>/dev/null)" != 1 ]; }; } ||
+     { [ -n "$mode" ] && [[ ! "$mode" =~ ^[0-7]{3,4}$ ]]; } ||
+     [[ "$owner$group" == *:* ]] || ! read -r before prior < <(stat -c '%u:%g %a' -- "$path" 2>/dev/null); then
+    ext_todo readme "Check path, links and octal rights before changing $path (use path|owner|group|mode)"
+    return 0
+  fi
+  if [ -n "$who" ] && ! chown -- "$who" "$path" 2>/dev/null; then
+    ext_todo readme "Check the owner or group requested for $path"
+    return 0
+  fi
+  if [ -n "$mode" ] && ! chmod -- "$mode" "$path" 2>/dev/null; then
+    if [ -n "$who" ]; then
+      chown -- "$before" "$path" && chmod -- "$prior" "$path" || ext_fail readme "Could not restore $path to $before $prior"
+    fi
+    ext_todo readme "Could not set mode $mode on $path"
+    return 0
+  fi
+  ext_change readme "$path" "owner and rights from the README" "$owner:$group $mode"
+}
+# Moves the file or folder away. Main system folders and files of packages stay, whatever was typed.
+ext10_delete_spec() {
+  local f=""
+  [[ "$1" == /* ]] && f=$(realpath -ms -- "$1" 2>/dev/null)
+  if [ -n "$f" ] && [ ! -e "$f" ] && [ ! -L "$f" ]; then return 0; fi
+  if [ -z "$f" ] || { [ -d "$f" ] && [[ "$f" =~ ^/([^/]*|(boot|dev|etc|home|lib[^/]*|proc|run|sys|usr|var)/[^/]+)$ ]]; } || ext_pkg_owned "$f" || ! ext_quarantine "$f" "the README says to delete it"; then
+    ext_todo readme "Not deleted: $1. Delete it by hand if the README names it"
+  fi
+}
+# ext10_each "a;b;c" FUNCTION
+ext10_each() {
+  local s
+  local -a parts=()
+  IFS=';' read -ra parts <<< "$1"
+  for s in "${parts[@]}"; do s=$(trim_ws "$s"); [ -n "$s" ] && "$2" "$s"; done
+  return 0
+}
+sec_ext10_readme() {
+  local u
+  [ "${SELF_TEST:-no}" != yes ] && [ "${AUDIT_ONLY:-no}" != yes ] && [ "${CPX_RAN:-no}" = yes ] || return 0
+  ext10_each "${USER_MAX_AGE_SPECS:-}" ext10_age_spec
+  ext10_each "${USER_EXPIRY_SPECS:-}" ext10_expiry_spec
+  ext10_each "${EXACT_DELETE_PATHS:-}" ext10_delete_spec
+  ext10_each "${PERMISSION_SPECS:-}" ext10_permission_spec
+  for u in ${FORCE_CHANGE_USERS:-}; do id "$u" >/dev/null 2>&1 && chage -d 0 "$u" >/dev/null 2>&1; done
+  return 0
+}
+
+sec_ext10_health() {
+  local f v bad
+  [ "${CPX10_RAN:-no}" = yes ] || return 0
+  echo -e "\n${CPX_CYAN}=== Web, database, mail and login details ===${N}"
+  if command -v visudo >/dev/null 2>&1; then
+    if grep -Ehsi '^[[:space:]]*Defaults[^#]*[[:space:],](targetpw|rootpw|runaspw)([[:space:],]|$)' /etc/sudoers /etc/sudoers.d/* | grep -q .; then ext_hc "sudo asks for the user's own password" FAIL "targetpw, rootpw or runaspw in /etc/sudoers"
+    else ext_hc "sudo asks for the user's own password" PASS; fi
+  fi
+  if command -v apache2ctl >/dev/null 2>&1 && [ -d /etc/apache2/sites-enabled ]; then
+    bad=""
+    while IFS= read -r v <&3; do ext10_ssl_weak "$v" && bad="$v"; done 3< <(sed -nE 's/^[[:space:]]*SSLProtocol[[:space:]]+([^#]*).*$/\1/Ip' /etc/apache2/mods-enabled/ssl.conf /etc/apache2/sites-enabled/*.conf 2>/dev/null)
+    if [ -z "$bad" ]; then ext_hc "Apache only uses TLS 1.2 and newer" PASS; else ext_hc "Apache only uses TLS 1.2 and newer" FAIL "$bad"; fi
+    if ext10_apache_ok; then ext_hc "Apache accepts its settings" PASS; else ext_hc "Apache accepts its settings" FAIL "run apache2ctl configtest"; fi
+  fi
+  if command -v nginx >/dev/null 2>&1; then
+    if ext10_nginx_ok; then ext_hc "Nginx accepts its settings" PASS; else ext_hc "Nginx accepts its settings" FAIL "run nginx -t"; fi
+  fi
+  if [ "$(ext7_mysql 'SELECT 1')" = 1 ]; then
+    v=$(ext7_mysql "SELECT GROUP_CONCAT(name) FROM mysql.func WHERE name LIKE 'sys\\_%'")
+    case "$v" in ''|NULL) ext_hc "No database function runs system commands" PASS ;; *) ext_hc "No database function runs system commands" FAIL "$v" ;; esac
+  fi
+  if command -v postconf >/dev/null 2>&1; then
+    v=$(postconf -h always_bcc sender_bcc_maps recipient_bcc_maps 2>/dev/null | tr -d '[:space:]')
+    if [ -z "$v" ]; then ext_hc "Mail is not copied to somebody in secret" PASS; else ext_hc "Mail is not copied to somebody in secret" FAIL "$v"; fi
+  fi
+  return 0
+}
+
+# =====================================================================
+# EXTENSION PACK 11: more banned programs, admin panels, VPN, Java, message brokers, remote management, keyloggers,
+# coin miners, switched-off guards, web application leftovers, programs hung into the logs, Samba domain rules
+# =====================================================================
+CPX11_RAN="no"
+CPX_EXTRA_PROHIBITED="$CPX_EXTRA_PROHIBITED \
+wordlists metasploit-framework tcpflow webshells backdoor-factory shellter shellnoob steghide stegosuite outguess stegsnow stegcracker edb-debugger rizin apktool jadx dex2jar xspy keysniffer sniffit sslsplit bettercap-caplets \
+prelink tnftp inetutils-telnet hashcat-utils princeprocessor maskprocessor statsprocessor hcxkeys wordlistctl cupp thc-pptp-bruter rsmangler pipal \
+bluesnarfer btscanner bluelog redfang spooftooph ubertooth multimon-ng gr-gsm eaphammer hostapd-wpe hostapd-mana wifi-honey wifite2 airsnort \
+nishang powershell-empire starkiller pwncat veil unicorn-magic sharpshooter dbd laudanum webacoo windows-binaries exe2hexbat merlin sliver mythic poshc2 pupy koadic ligolo-ng rathole \
+joomscan droopescan cmseek davtest dotdotpwn padbuster parsero uniscan vega arjun sublist3r amass assetfinder subfinder httprobe httpx-toolkit nuclei naabu dnsx spiderfoot photon metagoofil gospider hakrawler eyewitness \
+enum4linux enum4linux-ng polenum rpcbind-scan smbexec kerberoast kerbrute mitm6 ntlmrecon ldapdomaindump certipy-ad bloodhound.py netexec crackmapexec \
+slowloris hulk dhcpig inviteflood rtpflood iaxflood siparmyknife sipvicious voiphopper \
+onionshare onionshare-cli tor-geoipdb nyx obfs4proxy torbrowser-launcher retroshare zeronet freenet \
+eiskaltdcpp eiskaltdcpp-gtk eiskaltdcpp-qt linuxdcpp valknut fragments tremc tremotesf transmission-remote-gtk webtorrent-desktop picktorrent mktorrent ctorrent bittornado bittorrent \
+hexchat irssi pidgin empathy finch telegram-desktop discord signal-desktop kopete gajim dino-im mumble teamspeak3 ventrilo \
+tuxracer extremetuxracer-data tuxkart freecol zsnes snes9x snes9x-gtk mupen64plus-ui-console mupen64plus-qt ppsspp ppsspp-sdl visualboyadvance visualboyadvance-m desmume melonds mgba-qt mgba-sdl pcsxr yabause stella vice hatari fs-uae gngb nestopia higan bsnes citra yuzu ryujinx rpcs3 \
+vdrift endless-sky gcompris gcompris-qt tuxpaint tuxtype tuxtype-data childsplay ktuberling pinball bomberclone blobwars black-box beneath-a-steel-sky blockout2 brutalchess bubbros bzflag caveexpress ceferino chocolate-doom cube2 \
+colobot crossfire-client cuyo dopewars dreamchess eboard enigma eternallands excellent-bifurcation fillets-ng foobillardplus freedroidrpg freedoom freeorion fretsonfire funnyboat galaxia gargoyle-free gemdropx glest gltron gnubik gnushogi golly gplanarity gravitywars gtkatlantic gunroar \
+heroes hedgewars-data holotz-castle hyperrogue jumpnbump kajongg katomic kbattleship kblackbox kblocks kbounce kbreakout kdiamond kfourinline kgoldrunner kigo killbots kiriki kjumpingcube klickety klines kmahjongg knavalbattle knetwalk kolf kollision konquest kreversi kshisen ksirk ksnakeduel kspaceduel ksquares ksudoku kubrick \
+libretro-common liquidwar lierolibre lgeneral lmarbles lugaru luola marsshooter maelstrom magicor manaplus meritous micropolis mirrormagic monsterz mrrescue naev nikwi njam noiz2sa numptyphysics oolite open-invaders openmw openrct2 opentyrian openyahtzee overgod palapeli parsec47 pathogen pegsolitaire performous pioneers pipewalker \
+pong2 powermanga prboom pybik pynagram quake3 quakespasm quarry rafkill rbdoom3bfg retux rocksndiamonds rolldice sdl-ball seahorse-adventures searchandrescue sgt-puzzles shisen slimevolley snake4 solarwolf sopwith spacezero spring starfighter starvoyager stax steamcmd stormbaancoureur supertransball2 swell-foop tanglet teeworlds-server tecnoballz tenmado tennix tetrinet-client \
+tetzle tictactoe-ng tint titanion toppler tornado trackballs transcend tumiki-fighters tuxfootball tuxpuck typespeed uligo unnethack ultrastar viruskiller vitetris vodovod warmux whichwayisup wing xabacus xball xbill xblast-tnt xbomb xbubble xchain xdemineur xfireworks xgalaga xgammon xinv3d xjig xjokes xletters xmahjongg xmoto-data xpenguins xpilot-ng xpuzzles xqf xracer xscorch xshisen xshogi xskat xsok xsoldier xtron xvier xwelltris xye yamagi-quake2 zatacka zaz zivot \
+heroic itch gamehub vkquake protontricks bottles legendary-gl minigalaxy \
+minergate bitcoin-qt bitcoind bitcoin-gtk electrum electrum-ltc litecoin-qt dogecoin-qt monero monero-gui nicehash nheqminer t-rex-miner lolminer teamredminer phoenixminer \
+ident2 oidentd ntalkd efingerd ffingerd nullidentd rwho rwhod rusersd rstatd pawserv leafnode inn2 uucp mserv pidentd bootp bootparamd tinyproxy-bin microsocks danted dante-server 3proxy redsocks"
+
+ext11_panels() {
+  local f ch d
+  # Webmin and Usermin are only still here when the README wants them
+  for f in /etc/webmin/miniserv.conf /etc/usermin/miniserv.conf; do
+    [ -f "$f" ] || continue
+    ch=0
+    for d in ssl=1 no_ssl2=1 no_ssl3=1 no_tls1=1 no_tls1_1=1 session=1 log=1 syslog=1 blockhost_failures=5 blockhost_time=600 blockuser_failures=5 blockuser_time=600 no_trust_ssl=1; do
+      ext_kv "$f" "${d%%=*}" "${d#*=}" "=" panels11 && ch=1
+    done
+    ext6_sed "$f" panels11 "no login from this computer without a password" "" 's/^(no_pam|unixauth|anonymous)=.*$/# CPX-disabled: &/' && ch=1
+    [ $ch = 1 ] && { d="${f%/miniserv.conf}"; ext_restart_or_restore "${d##*/}" "$f"; }
+  done
+  for f in /etc/nagios*/cgi.cfg /usr/local/nagios/etc/cgi.cfg; do
+    ext6_sed "$f" panels11 "Nagios asks for a login, only the admin sees and controls everything" "" \
+      -e 's/^([[:space:]]*use_authentication=)0/\11/' -e 's/^([[:space:]]*authorized_for_[a-z_]+=).*[*].*$/\1nagiosadmin/' -e 's/^([[:space:]]*)(default_user_name=)/\1# CPX-disabled: \2/'
+  done
+  for f in /etc/nagios/nrpe.cfg /etc/nagios/nrpe_local.cfg /etc/nagios/nrpe.d/*.cfg /usr/local/nagios/etc/nrpe.cfg; do
+    [ -f "$f" ] || continue
+    ext6_sed "$f" panels11 "Nagios agent takes no commands from outside" "" -e 's/^([[:space:]]*(dont_blame_nrpe|allow_bash_command_substitution)[[:space:]]*=[[:space:]]*)1/\10/' && ext_restart_or_restore nagios-nrpe-server "$f"
+    ext6_sed "$f" panels11 "Nagios agent does not answer everybody" "" 's/^([[:space:]]*allowed_hosts[[:space:]]*=).*(0[.]0[.]0[.]0(\/0)?|::\/0).*$/\1127.0.0.1,::1/' && ext_restart_or_restore nagios-nrpe-server "$f"
+  done
+  for f in /etc/zabbix/zabbix_agentd.conf /etc/zabbix/zabbix_agent2.conf /etc/zabbix/zabbix_agentd.d/*.conf /etc/zabbix/zabbix_agentd.conf.d/*.conf; do
+    [ -f "$f" ] || continue
+    d=zabbix-agent; case "$f" in *agent2*) d=zabbix-agent2 ;; esac
+    ext6_sed "$f" panels11 "Zabbix agent runs no commands from outside" "" -e 's/^([[:space:]]*EnableRemoteCommands[[:space:]]*=[[:space:]]*)1/\10/' -e 's/^[[:space:]]*AllowKey[[:space:]]*=[[:space:]]*(system[.]run|[*]).*$/# CPX-disabled: &/' \
+      -e 's/^([[:space:]]*UnsafeUserParameters[[:space:]]*=[[:space:]]*)1/\10/' && ext_restart_or_restore "$d" "$f"
+    grep -Eq '^[[:space:]]*Server(Active)?[[:space:]]*=.*(0[.]0[.]0[.]0/0|::/0)' "$f" && ext_todo panels11 "The Zabbix agent answers every computer: put the address of the Zabbix server behind Server= in $f"
+  done
+  f=/etc/munin/munin-node.conf
+  ext_comment_lines "$f" panels11 ext11_munin_bad && ext_restart_or_restore munin-node "$f"
+  f=/etc/netdata/netdata.conf
+  if [ -f "$f" ] && ! ext6_wanted netdata; then ext_ini_set "$f" web "bind to" "127.0.0.1" panels11 && ext_restart_or_restore netdata "$f"; fi
+  f=/etc/grafana/grafana.ini
+  if [ -f "$f" ]; then
+    ext_ini_set "$f" users allow_sign_up false panels11 && ext_restart_or_restore grafana-server "$f"
+    grep -Eq '^[[:space:]]*admin_password[[:space:]]*=[[:space:]]*admin[[:space:]]*$' "$f" && ext_todo panels11 "Grafana may still use admin/admin: run 'grafana-cli admin reset-admin-password NEWPASSWORD'"
+  fi
+  return 0
+}
+ext11_munin_bad() { [[ "$1" =~ ^[[:space:]]*(allow[[:space:]]+\^?\.\*\$?|cidr_allow[[:space:]]+(0\.0\.0\.0/0|::/0))[[:space:]]*$ ]]; }
+
+ext11_ovpn_bad() {
+  local l="${1,,}" cmd
+  [[ "$l" =~ ^[[:space:]]*(cipher|auth|data-ciphers|ncp-ciphers|data-ciphers-fallback)[[:space:]]+(none|bf-cbc|cast5-cbc|rc2[^[:space:]]*|des[^[:space:]]*|md5)[[:space:]]*$ ]] && return 0
+  [[ "$l" =~ ^[[:space:]]*(duplicate-cn|script-security[[:space:]]+3|tls-version-min[[:space:]]+1\.[01]|management[[:space:]]+(0\.0\.0\.0|::)[[:space:]]) ]] && return 0
+  # no certificate is fine while a password is asked for
+  [[ "$l" =~ ^[[:space:]]*(verify-client-cert[[:space:]]+none|client-cert-not-required) ]] && ! grep -Eq '^[[:space:]]*(auth-user-pass-verify|plugin)[[:space:]]' "$2" && return 0
+  [[ "$1" =~ ^[[:space:]]*(up|down|route-up|route-pre-down|client-connect|client-disconnect|learn-address|ipchange|tls-verify|auth-user-pass-verify)[[:space:]]+(.+)$ ]] || return 1
+  cmd="${BASH_REMATCH[2]}"; cmd="${cmd//[\"\']/}"
+  ext_cmd_is_malicious "$cmd"
+}
+ext11_wg_bad() { [[ "$1" =~ ^[[:space:]]*(PreUp|PostUp|PreDown|PostDown)[[:space:]]*=[[:space:]]*(.+)$ ]] && ext_cmd_is_malicious "${BASH_REMATCH[2]}"; }
+ext11_vpn() {
+  local f unit ch o
+  for f in /etc/openvpn/*.conf /etc/openvpn/server/*.conf /etc/openvpn/client/*.conf; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    ch=0; unit="${f##*/}"; unit="${unit%.conf}"
+    case "$f" in */server/*) unit="openvpn-server@$unit.service" ;; */client/*) unit="openvpn-client@$unit.service" ;; *) unit="openvpn@$unit.service" ;; esac
+    ext_comment_lines "$f" vpn11 ext11_ovpn_bad && ch=1
+    if grep -Eq '^[[:space:]]*(server|server-bridge|mode[[:space:]]+server)([[:space:]]|$)' "$f"; then
+      grep -Eq '^[[:space:]]*tls-version-min[[:space:]]' "$f" || { ext_backup "$f"; ext_append_line "$f" "tls-version-min 1.2"; ext_change vpn11 "$f" "set tls-version-min" 1.2; ch=1; }
+      # a server that reads a list of blocked certificates again and again needs its rights
+      if ! grep -Eq '^[[:space:]]*(user|crl-verify|plugin|client-connect|learn-address)[[:space:]]' "$f"; then
+        ext_backup "$f"
+        for o in "user nobody" "group nogroup" persist-key persist-tun; do grep -Eq "^[[:space:]]*${o%% *}([[:space:]]|\$)" "$f" || ext_append_line "$f" "$o"; done
+        ext_change vpn11 "$f" "OpenVPN gives up root rights" "user nobody"; ch=1
+      fi
+      grep -Eq '^[[:space:]]*(tls-auth|tls-crypt|tls-crypt-v2|<tls-(auth|crypt))' "$f" || ext_note vpn11 "OpenVPN server $f has no tls-crypt key (every client needs the same key, so this is up to you)"
+    fi
+    if [ $ch = 1 ] && systemctl is-active --quiet "$unit" 2>/dev/null; then
+      systemctl restart "$unit" >/dev/null 2>&1; sleep 2
+      systemctl is-active --quiet "$unit" 2>/dev/null || { ext_restore "$f"; systemctl restart "$unit" >/dev/null 2>&1; ext_fail vpn11 "$unit did not start with the safer settings; $f restored"; }
+    fi
+  done
+  for f in /etc/wireguard/*.conf; do [ -f "$f" ] && ext_comment_lines "$f" vpn11 ext11_wg_bad; done
+  if dpkg-query -W -f='${db:Status-Abbrev}' pptpd 2>/dev/null | grep -q '^ii'; then
+    if [ "${REQ_VPN:-no}" != yes ] && ! ext6_wanted pptpd vpn; then ext_purge_pkg pptpd
+    else
+      f=/etc/ppp/pptpd-options
+      ext6_sed "$f" vpn11 "only the strongest login and encryption that PPTP knows" "" -e 's/^[[:space:]]*#?[[:space:]]*(refuse-pap|refuse-chap|refuse-mschap|require-mschap-v2|require-mppe-128)[[:space:]]*$/\1/' -e 's/^[[:space:]]*(require-pap|require-chap|require-mschap|nomppe|noauth)[[:space:]]*$/# CPX-disabled: \1/'
+      ext_todo vpn11 "PPTP can be broken by anybody who records the traffic. Move to OpenVPN or WireGuard if the README lets you choose"
+    fi
+  fi
+  if [ -f /etc/ipsec.conf ]; then
+    ext6_sed /etc/ipsec.conf vpn11 "IPsec aggressive mode off" "" 's/^([[:space:]]*aggressive[[:space:]]*=[[:space:]]*)yes/\1no/' && ext_restart_or_restore strongswan-starter /etc/ipsec.conf
+    grep -Eiq '^[[:space:]]*(ike|esp|ah|phase2alg)[[:space:]]*=.*(des|md5|modp(768|1024)|null)' /etc/ipsec.conf && ext_todo vpn11 "Weak IPsec ciphers in /etc/ipsec.conf: use aes256gcm16-sha384-ecp384 on both sides"
+  fi
+  return 0
+}
+
+ext11_java() {
+  local f tmp v svc
+  for f in /etc/tomcat*/server.xml /opt/tomcat*/conf/server.xml /opt/apache-tomcat*/conf/server.xml; do
+    [ -f "$f" ] && [ ! -L "$f" ] && grep -q 'AJP/' "$f" || continue
+    tmp=$(mktemp /tmp/cpx.XXXXXX 2>/dev/null) || continue
+    # An open AJP connector without a secret hands every file of the web application to a visitor (Ghostcat)
+    perl -0777 -pe 's{(<!--.*?-->)|(<Connector\b(?=[^>]*protocol="AJP/)(?![^>]*\baddress=)(?![^>]*\bsecret=)[^>]*?)(\s*/?>)}{defined $1 ? $1 : "$2 address=\"127.0.0.1\"$3"}gse' "$f" > "$tmp" 2>/dev/null
+    if [ -s "$tmp" ] && ! cmp -s "$tmp" "$f" && ext7_xml_ok "$tmp"; then
+      ext_backup "$f"; cat "$tmp" > "$f"
+      ext_change java11 "$f" "Tomcat AJP port only on this computer" "Ghostcat"
+      svc=tomcat; case "$f" in /etc/tomcat*) svc="${f%/server.xml}"; svc="${svc##*/}" ;; esac
+      ext_restart_or_restore "$svc" "$f"
+    fi
+    rm -f "$tmp"
+  done
+  while IFS= read -r -d '' f <&3; do
+    v="${f##*/log4j-core-}"
+    [[ "$v" =~ ^2\.([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -lt 17 ] && grep -qa 'lookup/JndiLookup.class' "$f" || continue
+    if command -v zip >/dev/null 2>&1 && ext_may_destroy && ! ext_pkg_owned "$f" && ext_backup "$f" && zip -q -d "$f" 'org/apache/logging/log4j/core/lookup/JndiLookup.class' >/dev/null 2>&1; then
+      ext_change java11 "$f" "Log4Shell part removed (JndiLookup)" "restart the program that uses it"
+    else ext_todo java11 "Log4Shell: $f is version ${v%.jar}. Update it to 2.17.1 or run: zip -q -d '$f' org/apache/logging/log4j/core/lookup/JndiLookup.class"; fi
+  done 3< <(timeout 60 find / -xdev \( -path /proc -o -path /sys -o -path /snap -o -path /var/backups -o -path /var/lib/docker \) -prune -o -type f -name 'log4j-core-2.*.jar' -print0 2>/dev/null)
+  return 0
+}
+
+ext11_brokers() {
+  local f
+  f=/etc/zookeeper/conf/zoo.cfg
+  if [ -f "$f" ]; then
+    ext6_sed "$f" brokers11 "ZooKeeper answers no commands from strangers" "" 's/^([[:space:]]*4lw[.]commands[.]whitelist[[:space:]]*=).*[*].*$/\1srvr/' && ext_restart_or_restore zookeeper "$f"
+    ext_kv "$f" admin.enableServer false "=" brokers11 && ext_restart_or_restore zookeeper "$f"
+  fi
+  f=/etc/cassandra/cassandra.yaml
+  if [ -f "$f" ]; then
+    ext6_wanted cassandra || { ext6_sed "$f" brokers11 "Cassandra only on this computer" "" 's/^((rpc_address|listen_address|native_transport_address)[[:space:]]*:[[:space:]]*)0[.]0[.]0[.]0/\1127.0.0.1/' && ext_restart_or_restore cassandra "$f"; }
+    grep -Eq '^authenticator[[:space:]]*:[[:space:]]*AllowAllAuthenticator' "$f" && ext_todo brokers11 "Cassandra asks for no password (authenticator: AllowAllAuthenticator in $f)"
+  fi
+  f=/etc/influxdb/influxdb.conf
+  [ -f "$f" ] && ! grep -Eq '^[[:space:]]*auth-enabled[[:space:]]*=[[:space:]]*true' "$f" && ext_todo brokers11 "InfluxDB asks for no password: make an admin account, then set auth-enabled = true in $f"
+  return 0
+}
+
+ext11_pip_bad() { [[ "${1,,}" =~ ^[[:space:]]*((extra-)?index-url[[:space:]]*=[[:space:]]*http://|trusted-host[[:space:]]*=|strict-ssl[[:space:]]*=[[:space:]]*false|registry[[:space:]]*=[[:space:]]*http://|ssl_verify[[:space:]]*:[[:space:]]*(false|no)|:ssl_verify_mode:[[:space:]]*0) ]]; }
+ext11_star_bad() { [[ "$1" =~ ^[[:space:]]*\*[[:space:]]*$ ]]; }
+ext11_kadm_bad() { [[ "$1" =~ ^[[:space:]]*\*(@[^[:space:]]+)?[[:space:]]+(\*|[a-z]*x) ]]; }
+# Only switches that are already in the file: a missing one has the safe value by itself
+EXT11_EDITOR_SED='s/("(security\.workspace\.trust\.enabled|extensions\.verifySignature|extensions\.autoUpdate|http\.proxyStrictSSL)"[[:space:]]*:[[:space:]]*)false/\1true/; s/("update\.mode"[[:space:]]*:[[:space:]]*)"(none|manual)"/\1"default"/; s/("task\.allowAutomaticTasks"[[:space:]]*:[[:space:]]*)"on"/\1"off"/; s/("chat\.tools\.(global\.)?autoApprove"[[:space:]]*:[[:space:]]*)true/\1false/'
+ext11_management() {
+  local f h
+  for f in /etc/salt/master /etc/salt/master.d/*.conf; do
+    ext6_sed "$f" manage11 "Salt accepts no unknown computers" "" 's/^([[:space:]]*(auto_accept|open_mode)[[:space:]]*:[[:space:]]*)(True|true|yes|Yes)/\1False/' && ext_restart_or_restore salt-master "$f"
+  done
+  for f in /etc/puppet/puppet.conf /etc/puppetlabs/puppet/puppet.conf; do
+    ext6_sed "$f" manage11 "Puppet accepts no unknown computers" "" 's/^([[:space:]]*autosign[[:space:]]*=[[:space:]]*)true/\1false/'
+    ext_comment_lines "${f%/*}/autosign.conf" manage11 ext11_star_bad
+  done
+  ext_comment_lines /etc/krb5kdc/kadm5.acl manage11 ext11_kadm_bad && ext_restart_or_restore krb5-admin-server /etc/krb5kdc/kadm5.acl
+  ext6_sed /etc/ansible/ansible.cfg manage11 "Ansible checks who it talks to" "" 's/^([[:space:]]*host_key_checking[[:space:]]*=[[:space:]]*)(False|false|no|0)/\1True/'
+  ext_comment_lines /etc/pip.conf manage11 ext11_pip_bad
+  while IFS= read -r h <&4; do
+    ext6_sed "$h/.ansible.cfg" manage11 "Ansible checks who it talks to" "" 's/^([[:space:]]*host_key_checking[[:space:]]*=[[:space:]]*)(False|false|no|0)/\1True/'
+    for f in "$h/.config/pip/pip.conf" "$h/.pip/pip.conf" "$h/.npmrc" "$h/.condarc" "$h/.gemrc"; do ext_comment_lines "$f" manage11 ext11_pip_bad; done
+    # VS Code and its relatives: folder trust, signed extensions, updates and tasks that start by themselves
+    for f in "$h"/.config/{Code,"Code - Insiders",VSCodium,Cursor}/User/settings.json "$h"/.var/app/com.visualstudio.code/config/Code/User/settings.json; do
+      [ -f "$f" ] && [ ! -L "$f" ] && ext6_sed "$f" manage11 "Editor: folder trust, updates and automatic tasks" "" "$EXT11_EDITOR_SED"
+    done
+  done 4< <(ext_homes)
+  # Rules for the passwords of a Samba domain; the settings of single accounts stay
+  if command -v samba-tool >/dev/null 2>&1 && systemctl is-active --quiet samba-ad-dc 2>/dev/null; then
+    if timeout 60 samba-tool domain passwordsettings set --complexity=on --history-length=24 --min-pwd-length="${MIN_LEN:-12}" --min-pwd-age=1 --max-pwd-age="${MAX_DAYS:-90}" --account-lockout-threshold="${FAILLOCK_DENY:-5}" --account-lockout-duration=30 --reset-account-lockout-after=30 --store-plaintext=off >/dev/null 2>&1; then
+      ext_change manage11 "Samba domain" "password and lockout rules set"
+    else ext_todo manage11 "The password rules of the Samba domain were not set: check 'samba-tool domain passwordsettings show'"; fi
+  fi
+  return 0
+}
+
+# Guards that are installed but somebody switched off
+ext11_guards() {
+  local u st
+  for u in suricata snort ossec wazuh-manager wazuh-agent crowdsec psad portsentry samhain fail2ban clamav-freshclam apparmor auditd rsyslog cron; do
+    [ "$u" = wazuh-agent ] && [ "${MAINTENANCE_TOOLS_POLICY:-}" = prohibited ] && continue
+    ext_unit_exists "$u" || continue
+    st=$(systemctl is-enabled "$u.service" 2>/dev/null)
+    case "$st" in disabled|masked) ;; *) continue ;; esac
+    ext_word_in "$u" "${DISABLE_SERVICES:-}" && continue
+    systemctl unmask "$u.service" >/dev/null 2>&1
+    if systemctl enable --now "$u.service" >/dev/null 2>&1; then ext_change guards11 "$u" "switched on again" "was $st"
+    else ext_todo guards11 "$u is installed but was $st, and it does not start: systemctl status $u"; fi
+  done
+  ext6_sed /etc/default/sysstat guards11 "system activity is recorded" "" 's/^([[:space:]]*ENABLED=)"?false"?/\1"true"/' && systemctl enable --now sysstat >/dev/null 2>&1
+  return 0
+}
+
+# Prints the program or script behind process $1 when no package owns it. Other files on the command line do not
+# count: the screen (Xorg) also reads the keyboard and names its own files there.
+ext11_custom_file() {
+  local pid="$1" exe w
+  local -a words=()
+  exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || return 1
+  exe="${exe% (deleted)}"
+  ext_is_custom_prog "$exe" && { printf '%s\n' "$exe"; return 0; }
+  [[ "${exe##*/}" =~ ^(python|perl|ruby|node|bash|dash|sh|php) ]] || return 1
+  mapfile -d '' -t words < "/proc/$pid/cmdline" 2>/dev/null
+  for w in "${words[@]:1}"; do
+    case "$w" in ''|-*) continue ;; /*) ;; *) w="$(readlink "/proc/$pid/cwd" 2>/dev/null)/$w" ;; esac
+    [ -f "$w" ] || continue
+    ext_is_custom_prog "$w" && { printf '%s\n' "$w"; return 0; }
+    return 1
+  done
+  return 1
+}
+ext11_malware() {
+  local p f pid
+  for p in /proc/[0-9]*; do
+    pid="${p#/proc/}"
+    [ "$pid" != "$$" ] || continue
+    # shellcheck disable=SC2010
+    ls -l "$p/fd" 2>/dev/null | grep -Eq '/dev/(input/event|uinput|hidraw)' && f=$(ext11_custom_file "$pid") || continue
+    if ext_may_destroy; then kill -9 "$pid" 2>/dev/null; ext_quarantine "$f" "reads the keyboard (keylogger)"; else ext_todo malware11 "Reads the keyboard (keylogger): $f (process $pid)"; fi
+  done
+  while IFS= read -r -d '' f <&3; do
+    case "$f" in */site-packages/*|*/dist-packages/*|*/node_modules/*|*/.vscode*|*/cp-*|*/cpx-*) continue ;; esac
+    ext_is_custom_prog "$f" || continue
+    if ext_may_destroy; then ext_quarantine "$f" "keylogger script"; else ext_todo malware11 "Keylogger script: $f"; fi
+  done 3< <(timeout 40 grep -rlZIE --include='*.py' --include='*.pyw' --include='*.sh' --include='*.pl' 'from[[:space:]]+pynput|import[[:space:]]+(pynput|pyxhook|keylogger)|keyboard[.](on_press|record)[(]|xinput[[:space:]]+test(-xi2)?[[:space:]]' /home /root /opt /srv /usr/local /tmp /var/tmp /etc /usr/share/pixmaps /usr/games /var/www 2>/dev/null)
+  while IFS= read -r -d '' f <&3; do
+    case "$f" in */cp-*|*/cpx-*|*/.cache/*|*/.mozilla/*) continue ;; esac
+    ext_is_custom_prog "$f" || continue
+    for pid in $(pgrep -f -- "$f" 2>/dev/null); do [ "$pid" != "$$" ] && ext_may_destroy && kill -9 "$pid" 2>/dev/null; done
+    if ext_may_destroy; then ext_quarantine "$f" "settings of a coin miner"; else ext_todo malware11 "Settings of a coin miner: $f"; fi
+  done 3< <(timeout 40 grep -rlZIE --exclude='*.sh' 'stratum[+](tcp|ssl|tls)://' /home /root /opt /srv /usr/local /tmp /var/tmp /etc /var/www 2>/dev/null)
+  # Whole systems that run inside this one
+  for f in /var/lib/machines/*/; do [ -d "$f" ] && ext_todo malware11 "A second system is stored in $f (systemd-nspawn container). Delete it with 'machinectl remove' if the README does not name it"; done
+  return 0
+}
+
+ext11_wireless() {
+  local d
+  [ -n "$(ls -d /sys/class/net/*/wireless 2>/dev/null)" ] && ! ext6_wanted wifi wireless wlan || return 0
+  d=$(ip route show default 2>/dev/null | sed -nE 's/.* dev ([^ ]+).*/\1/p' | head -n 1)
+  # never cut the connection that is in use
+  if [ -n "$d" ] && [ ! -d "/sys/class/net/$d/wireless" ]; then
+    { nmcli radio wifi off || rfkill block wifi; } >/dev/null 2>&1 && ext_change wireless11 "Wi-Fi" "switched off" "the computer uses the cable ($d)"
+  fi
+  return 0
+}
+
+ext11_web() {
+  local f d m ch=0 name
+  local -a roots=()
+  mapfile -t roots < <(ext_webroots)
+  for f in /etc/apache2/mods-available/status.conf /etc/apache2/mods-available/info.conf /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf /etc/apache2/sites-available/*.conf; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    ext6_sed "$f" web11 "server status page only for this computer" ext10_apache_ok '/<Location[[:space:]]+"?\/server-(status|info)/I,/<\/Location>/ { s/Require[[:space:]]+all[[:space:]]+granted/Require local/I; s/Allow[[:space:]]+from[[:space:]]+all/Allow from 127.0.0.1/I }' && ch=1
+  done
+  [ $ch = 1 ] && systemctl is-active --quiet apache2 2>/dev/null && systemctl reload apache2 >/dev/null 2>&1
+  for d in /srv /opt; do [ -d "$d" ] && roots+=("$d"); done
+  [ "${#roots[@]}" -gt 0 ] || return 0
+  while IFS= read -r -d '' f <&3; do
+    case "$f" in
+      */settings.py|*/settings/*.py)
+        # with an empty list Django would refuse every visitor once the test mode is off
+        grep -Eq '^ALLOWED_HOSTS[[:space:]]*=[[:space:]]*[[(][[:space:]]*['\''"]' "$f" && ext6_sed "$f" web11 "Django test mode off" "" 's/^(DEBUG[[:space:]]*=[[:space:]]*)True/\1False/' ;;
+      *) ext6_sed "$f" web11 "Flask test mode off (it runs commands for visitors)" "" 's/^(.*[.]run[(].*debug[[:space:]]*=[[:space:]]*)True/\1False/' ;;
+    esac
+  done 3< <(timeout 30 find -H "${roots[@]}" -xdev -maxdepth 7 -type f -name '*.py' -size -200k -not -path '*-packages/*' -not -path '*/node_modules/*' -print0 2>/dev/null | xargs -0 -r grep -lZE '^DEBUG[[:space:]]*=[[:space:]]*True|[.]run[(].*debug[[:space:]]*=[[:space:]]*True' 2>/dev/null)
+  while IFS= read -r -d '' f <&3; do
+    d="${f%/*}"; name=""
+    case "${f##*/}" in
+      install)
+        if [ -s "$d/config/settings.inc.php" ] || [ -s "$d/app/config/parameters.php" ]; then name=PrestaShop
+        elif [ -f "$d/system/startup.php" ] && [ -s "$d/config.php" ]; then name=OpenCart
+        elif [ -f "$d/viewtopic.php" ] && grep -q PHPBB_INSTALLED "$d/config.php" 2>/dev/null; then name=phpBB
+        elif [ -s "$d/inc/config.php" ] && [ -f "$d/showthread.php" ]; then name=MyBB
+        elif [ -f "$d/includes/application_top.php" ] && [ -s "$d/includes/configure.php" ]; then name=osCommerce; fi ;;
+      mw-config) [ -s "$d/LocalSettings.php" ] && name=MediaWiki ;;
+    esac
+    [ -n "$name" ] && ! ext_pkg_owned "$f" && ext_may_destroy && ext_quarantine "$f" "setup pages of $name (anyone could set the site up again)"
+  done 3< <(find -H "${roots[@]}" -xdev -maxdepth 5 -type d \( -name install -o -name mw-config \) -print0 2>/dev/null)
+  while IFS= read -r -d '' f <&3; do
+    grep -q '[$]CONFIG' "$f" && grep -Eq "^[[:space:]]*([0-9]+[[:space:]]*=>[[:space:]]*)?'[*]'[[:space:]]*,?[[:space:]]*\$" "$f" && ext_todo web11 "Nextcloud answers to every name ('*' in trusted_domains): $f"
+  done 3< <(find -H "${roots[@]}" -xdev -maxdepth 5 -type f -path '*/config/config.php' -print0 2>/dev/null)
+  return 0
+}
+
+# Programs that the log services start for every message
+ext11_rsyslog_bad() {
+  local cmd=""
+  if [[ "$1" =~ ^[^#]*binary=\"([^\"]+)\" ]]; then cmd="${BASH_REMATCH[1]}"
+  elif [[ "$1" =~ ^[^#]*[[:space:]]\^(/[^;[:space:]]+) ]]; then cmd="${BASH_REMATCH[1]}"; fi
+  [ -n "$cmd" ] && { ext_cmd_is_malicious "$cmd" || ext_is_custom_prog "${cmd%% *}"; }
+}
+ext11_loghooks() {
+  local f p
+  for f in /etc/rsyslog.conf /etc/rsyslog.d/*.conf; do
+    [ -f "$f" ] && ext_comment_lines "$f" logs11 ext11_rsyslog_bad || continue
+    if command -v rsyslogd >/dev/null 2>&1 && ! timeout 20 rsyslogd -N1 >/dev/null 2>&1; then ext_restore "$f"; ext_todo logs11 "$f starts a program for log messages; remove that block by hand"; continue; fi
+    ext_restart_or_restore rsyslog "$f"
+  done
+  for f in /etc/audit/plugins.d/*.conf /etc/audisp/plugins.d/*.conf; do
+    [ -f "$f" ] && grep -Eq '^[[:space:]]*active[[:space:]]*=[[:space:]]*yes' "$f" || continue
+    p=$(sed -nE 's/^[[:space:]]*path[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p' "$f" | tail -n 1)
+    [[ "$p" == /* ]] && { ext_cmd_is_malicious "$p" || ext_is_custom_prog "$p"; } && ext_kv "$f" active no " = " logs11
+  done
+  return 0
+}
+
+# Only emit line numbers, known filesystem types and fixed labels. Sources and options can contain secrets.
+ext12_mount_issues() {
+  awk -v mode="${2:-report}" '
+    function warn(label) { issues=issues (issues ? ", " : "") label }
+    /^[[:space:]]*#/ || NF < 4 { next }
+    {
+      fs=tolower($3)
+      if (fs !~ /^(cifs|smb3|nfs|nfs4|sshfs|fuse[.]sshfs|davfs|davfs2)$/) next
+      smb=(fs=="cifs" || fs=="smb3")
+      issues=cred=""; dev=suid=1; other=perm=0
+      n=split($4,opts,",")
+      for (j=1;j<=n;j++) {
+        o=tolower(opts[j])
+        if (o=="defaults") { dev=suid=1 }
+        if (o=="user" || o=="users") { dev=suid=0 }
+        if (o=="nodev" || o=="dev") dev=(o=="dev")
+        if (o=="nosuid" || o=="suid") suid=(o=="suid")
+        if (o ~ /^(pass|password|pass2|password2)=/) warn("inline password")
+        if (smb && o ~ /^(cred|credentials)=/) cred=substr(opts[j],index(o,"=")+1)
+        if (smb && o ~ /^(guest|sec=none)$/) warn("anonymous SMB")
+        if (smb && o ~ /^vers=1([.]0)?$/) warn("SMB1")
+        if (smb && o ~ /^sec=(lanman|ntlm|ntlmi)$/) warn("legacy authentication")
+        if (smb && o=="noperm") warn("client permission checks disabled")
+        if (smb && o ~ /^(file_mode|dir_mode)=0?[0-7][0-7][2367]$/) warn("world-writable mode")
+        if (fs ~ /^nfs/ && o ~ /^(soft|softerr)$/) warn("review soft timeout")
+        if (o=="allow_other") other=1
+        if (o=="default_permissions") perm=1
+      }
+      if (mode=="credentials") {
+        if (cred!="") print NR "\t" cred
+        next
+      }
+      if (dev) warn("missing nodev")
+      if (suid) warn("missing nosuid")
+      if (other && !perm) warn("allow_other without default_permissions")
+      if (issues) print "line " NR " (" fs "): " issues
+    }' "$1"
+}
+
+ext12_mounts() {
+  local n f issue
+  [ -r /etc/fstab ] || return 0
+  while IFS= read -r issue; do
+    ext_todo mounts12 "Review /etc/fstab $issue. Check required shares before changing mount options."
+  done < <(ext12_mount_issues /etc/fstab)
+  while IFS=$'\t' read -r n f; do
+    # A mount entry alone is not permission to chmod any file it names.
+    case "$f" in
+      /root/.smbcredentials|/etc/samba/credentials/*|/etc/samba/credentials|/etc/samba/*.cred|/etc/samba/*.credentials|/etc/cifs-credentials/*) ;;
+      *) ext_todo mounts12 "Verify the SMB credentials file on fstab line $n is private"; continue ;;
+    esac
+    if [[ "$f" =~ ^/[a-zA-Z0-9./_-]+$ ]] && ext12_safe_path "$f" && ! ext_protected_path "$f" &&
+       [ -f "$f" ] && [ ! -L "$f" ] && [ "$(stat -c '%u:%h' -- "$f" 2>/dev/null)" = 0:1 ] &&
+       [ "$(stat -c '%s' -- "$f" 2>/dev/null)" -le 65536 ] &&
+       awk '/^[[:space:]]*(#|$)/ {next} /^password2?=/ {pw=1; next} /^(user|username|domain)=/ {next} {bad=1} END {exit (!pw || bad)}' "$f"; then
+      ext9_private_config "$f"
+    else
+      ext_todo mounts12 "Check the SMB credentials path, owner and file format on fstab line $n"
+    fi
+  done < <(ext12_mount_issues /etc/fstab credentials)
+  return 0
+}
+
+ext12_mount_health() {
+  local table issues
+  for table in /etc/fstab /proc/self/mounts; do
+    if [ ! -r "$table" ] || ! issues=$(ext12_mount_issues "$table"); then
+      ext_hc "Network shares in $table" FAIL "Could not read mount settings"
+    elif [ -n "$issues" ]; then
+      ext_hc "Network shares in $table" FAIL "$issues"
+    else
+      ext_hc "Network shares in $table" PASS
+    fi
+  done
+}
+
+# Read policy as data. Refuse duplicate keys instead of silently discarding administrator settings.
+ext12_filter_policy() {
+  python3 - "$1" <<'CPX12POLICY'
+import json, sys
+
+def unique(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate key")
+    return obj
+
+keys = """
+PopupsAllowedForUrls InsecureContentAllowedForUrls SafeBrowsingAllowlistDomains
+NotificationsAllowedForUrls AutomaticDownloadsAllowedForUrls ClipboardAllowedForUrls
+FileSystemReadAllowedForUrls FileSystemWriteAllowedForUrls LocalNetworkAccessAllowedForUrls
+AudioCaptureAllowedUrls VideoCaptureAllowedUrls WindowManagementAllowedForUrls
+ScreenCaptureAllowedByOrigins DesktopCaptureAllowedByOrigins TabCaptureAllowedByOrigins
+SmartScreenAllowListDomains
+""".split()
+wide = set("* <all_urls> [*.]* *://* *://*/* http://* http://*/* https://* https://*/*".split())
+try:
+    with open(sys.argv[1], encoding="utf-8-sig") as handle:
+        data = json.load(handle, object_pairs_hook=unique)
+    if not isinstance(data, dict):
+        raise ValueError("not a dictionary")
+    changed = False
+    for key in keys:
+        if key not in data:
+            continue
+        items = data[key]
+        if not isinstance(items, list) or any(not isinstance(item, str) for item in items):
+            raise ValueError("invalid policy list")
+        keep = [item for item in items if item.strip().lower() not in wide]
+        if keep != items:
+            data[key] = keep
+            changed = True
+    if changed:
+        print(json.dumps(data, allow_nan=False, indent=2))
+except (OSError, ValueError, RecursionError):
+    sys.exit(1)
+CPX12POLICY
+}
+
+ext12_browser_exceptions() {
+  local d f tmp
+  [ "${HARDEN_BROWSER:-yes}" = yes ] || return 0
+  for d in /etc/opt/chrome/policies/managed /etc/chromium/policies/managed /etc/chromium-browser/policies/managed /etc/opt/edge/policies/managed; do
+    for f in "$d"/*.json; do
+      [ -f "$f" ] || continue
+      if [ -L "$f" ] || ! ext12_safe_path "$f" || ext_protected_path "$f" ||
+         [ "$(stat -c '%u:%h' -- "$f" 2>/dev/null)" != 0:1 ] || [ "$(stat -c %s -- "$f")" -gt 4194304 ] ||
+         ! command -v python3 >/dev/null 2>&1; then
+        ext_todo browser12 "Review managed exceptions in $f. Check links, owner, size and Python 3 availability."
+        continue
+      fi
+      tmp=$(mktemp -- "$d/.policy.XXXXXXXX") || { ext_fail browser12 "Could not stage $f"; continue; }
+      if ! ext12_filter_policy "$f" > "$tmp"; then
+        ext_todo browser12 "Check the format of $f. No managed settings changed."
+      elif [ -s "$tmp" ]; then
+        if ext_backup "$f" && cp --attributes-only --preserve=all -- "$f" "$tmp" &&
+           python3 -m json.tool "$tmp" >/dev/null 2>&1 && mv -fT -- "$tmp" "$f"; then
+          ext_change browser12 "$f" "removed universal browser exceptions" "named sites preserved"
+          continue
+        fi
+        ext_fail browser12 "Could not safely replace $f"
+      fi
+      rm -f -- "$tmp"
+    done
+  done
+  return 0
+}
+
+sec_ext11_aggressive() {
+  local step
+  [ "${SELF_TEST:-no}" != yes ] && [ "${AUDIT_ONLY:-no}" != yes ] && [ "${CPX_RAN:-no}" = yes ] || return 0
+  echo -e "\n${Y}=== Extension Pack 11: admin panels, VPN, Java, remote management, keyloggers, miners, guards, web leftovers ===${N}"
+  for step in ext11_malware ext11_panels ext11_vpn ext11_java ext11_brokers ext11_management ext11_web ext11_loghooks ext11_wireless ext11_guards ext12_mounts ext12_browser_exceptions; do
+    "$step" || ext_fail "$step" "This step stopped early"
+  done
+  CPX11_RAN=yes
+  return 0
+}
+
+# Reads every README answer back. Each helper prints what is wrong with one entry.
+ext11_chk_group() {
+  local g="${1%%:*}" u
+  g=$(trim_ws "$g")
+  for u in $(tr ',' ' ' <<< "${1#*:}"); do id -nG "$u" 2>/dev/null | tr ' ' '\n' | grep -qxF -- "$g" || printf '%s is not in %s; ' "$u" "$g"; done
+}
+ext11_shadow() { getent shadow "$(trim_ws "$1")" 2>/dev/null | cut -d: -f"$2"; }
+ext11_chk_age() { [ "$(ext11_shadow "${1%%:*}" 5)" = "$(trim_ws "${1#*:}")" ] || printf '%s; ' "$1"; }
+ext11_chk_expiry() {
+  local d want
+  d=$(ext11_shadow "${1%%:*}" 8); want=$(trim_ws "${1#*:}")
+  [ -n "$d" ] && d=$(date -d "1970-01-01 +$d days" +%F 2>/dev/null)
+  [ "${d:--1}" = "$want" ] || printf '%s; ' "$1"
+}
+ext11_chk_rights() {
+  local p o g m ro rg rm
+  IFS='|' read -r p o g m <<< "$1"
+  p=$(trim_ws "$p"); o=$(trim_ws "$o"); g=$(trim_ws "$g"); m=$(trim_ws "$m")
+  read -r ro rg rm < <(stat -c '%U %G %a' -- "$p" 2>/dev/null)
+  if [ -n "$m" ]; then m="${m#"${m%%[!0]*}"}"; m="${m:-0}"; fi
+  [ ! -L "$p" ] && [ -n "$ro" ] && [ "${o:-$ro}" = "$ro" ] && [ "${g:-$rg}" = "$rg" ] && [ "${m:-$rm}" = "$rm" ] || printf '%s; ' "$1"
+}
+ext11_chk_gone() { { [ -e "$1" ] || [ -L "$1" ]; } && printf '%s; ' "$1"; }
+# ext11_readme "what" "problems": one PASS or FAIL line
+ext11_readme() { if [ -z "$2" ]; then ext_hc "README: $1" PASS; else ext_hc "README: $1" FAIL "$2"; fi; }
+ext11_readme_check() {
+  local u v=""
+  if [ -n "${AUTHORIZED_USERS:-}${ADMIN_USERS:-}" ]; then
+    for u in ${AUTHORIZED_USERS:-} ${ADMIN_USERS:-}; do id "$u" >/dev/null 2>&1 || v="$v$u; "; done
+    ext11_readme "every listed account exists" "$v"
+  fi
+  if [ -n "${README_REMOVE_USERS:-}" ]; then v=""; for u in $README_REMOVE_USERS; do id "$u" >/dev/null 2>&1 && v="$v$u; "; done; ext11_readme "accounts to remove are gone" "$v"; fi
+  if [ -n "${README_LOCK_USERS:-}" ]; then v=""; for u in $README_LOCK_USERS; do case "$(ext11_shadow "$u" 2)" in '!'*|'*'*) ;; *) v="$v$u; " ;; esac; done; ext11_readme "accounts to lock are locked" "$v"; fi
+  if [ -n "${FORCE_CHANGE_USERS:-}" ]; then v=""; for u in $FORCE_CHANGE_USERS; do [ "$(ext11_shadow "$u" 3)" = 0 ] || v="$v$u; "; done; ext11_readme "accounts must choose a new password at the next login" "$v"; fi
+  [ -n "${GROUP_SPECS:-}" ] && ext11_readme "groups and their members" "$(ext10_each "$GROUP_SPECS" ext11_chk_group)"
+  [ -n "${USER_MAX_AGE_SPECS:-}" ] && ext11_readme "password ages of single accounts" "$(ext10_each "$USER_MAX_AGE_SPECS" ext11_chk_age)"
+  [ -n "${USER_EXPIRY_SPECS:-}" ] && ext11_readme "end dates of accounts" "$(ext10_each "$USER_EXPIRY_SPECS" ext11_chk_expiry)"
+  [ -n "${PERMISSION_SPECS:-}" ] && ext11_readme "owners and rights" "$(ext10_each "$PERMISSION_SPECS" ext11_chk_rights)"
+  [ -n "${EXACT_DELETE_PATHS:-}" ] && ext11_readme "files to delete are gone" "$(ext10_each "$EXACT_DELETE_PATHS" ext11_chk_gone)"
+  if [ -n "${HOSTNAME_TARGET:-}" ]; then v=$(hostname 2>/dev/null); [ "$v" = "$HOSTNAME_TARGET" ] && v=""; ext11_readme "computer name" "$v"; fi
+  if [ -n "${DISABLE_SERVICES:-}" ]; then v=""; for u in $DISABLE_SERVICES; do health_service_active "$(health_service_candidates "$u")" && v="$v$u; "; done; ext11_readme "services to switch off are off" "$v"; fi
+  if [ -n "${INSTALL_PACKAGES:-}" ]; then v=""; for u in $INSTALL_PACKAGES; do installed_pkg "$u" || v="$v$u; "; done; ext11_readme "programs to install are there" "$v"; fi
+  return 0
+}
+
+sec_ext11_health() {
+  local v f
+  [ "${CPX11_RAN:-no}" = yes ] || return 0
+  echo -e "\n${CPX_CYAN}=== Your README answers, read back from the system ===${N}"
+  ext11_readme_check
+  ext12_mount_health
+  echo -e "\n${CPX_CYAN}=== Keyloggers, miners, guards and banned programs ===${N}"
+  v=$(timeout 30 grep -rlIE --exclude='*.sh' 'stratum[+](tcp|ssl|tls)://' /home /opt /srv /usr/local /tmp /etc 2>/dev/null | head -n 3 | tr '\n' ' ')
+  if [ -z "$v" ]; then ext_hc "No coin miner settings" PASS; else ext_hc "No coin miner settings" FAIL "$v"; fi
+  v=""
+  for f in fail2ban suricata snort crowdsec wazuh-manager auditd apparmor; do
+    ext_unit_exists "$f" && ! systemctl is-active --quiet "$f" 2>/dev/null && v="$v $f"
+  done
+  if [ -z "$v" ]; then ext_hc "Installed guards are running" PASS; else ext_hc "Installed guards are running" FAIL "$v"; fi
+  v=$(for f in /etc/openvpn/*.conf /etc/openvpn/server/*.conf; do [ -f "$f" ] && grep -EiH '^[[:space:]]*(cipher|auth)[[:space:]]+(none|bf-cbc|des[^ ]*|md5)[[:space:]]*$' "$f"; done | head -n 3 | tr '\n' ' ')
+  if [ -z "$v" ]; then ext_hc "OpenVPN uses no broken cipher" PASS; else ext_hc "OpenVPN uses no broken cipher" FAIL "$v"; fi
+  v=$(dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' 2>/dev/null | awk '$2 ~ /^ii/ {print $1}' | grep -Fxf <(printf '%s\n' $CPX_EXTRA_PROHIBITED) | while IFS= read -r f; do is_kept_family "$f" || ext6_wanted "$f" || printf '%s ' "$f"; done)
+  if [ -z "$v" ]; then ext_hc "No banned program is still installed" PASS; else ext_hc "No banned program is still installed" FAIL "$v"; fi
+  return 0
+}
+
 sec_ext8_aggressive() {
   local step
   [ "${SELF_TEST:-no}" = "yes" ] && return 0
@@ -17547,7 +19495,7 @@ ext4_net_apt_desktop_deep() {
 
   # 6) Check /etc/fstab for 'user'/'users' mount options missing noexec,nosuid,nodev.
   if [ -f /etc/fstab ]; then
-    line=$(awk '$1 !~ /^#/ && NF >= 4 && $4 ~ /(^|,)users?(,|$)/ && ($4 !~ /noexec/ || $4 !~ /nosuid/ || $4 !~ /nodev/) { print $2 "(" $4 ")" }' /etc/fstab 2>/dev/null | tr '\n' ' ')
+    line=$(awk '$1 !~ /^#/ && NF >= 4 && $4 ~ /(^|,)users?(,|$)/ && ($4 !~ /noexec/ || $4 !~ /nosuid/ || $4 !~ /nodev/) { print "line " NR }' /etc/fstab 2>/dev/null | tr '\n' ' ')
     [ -n "$line" ] && ext_todo "fs4" "fstab user-mountable entry missing nodev,nosuid,noexec: $line"
   fi
 
@@ -18138,6 +20086,542 @@ sec_ext5_health() {
 }
 # ===================== END OF EXTENSION PACK V5 (CPX5) =====================
 
+# ===================== EXTENSION PACK V14 (CPX14) - ADDITIVE DEEP HARDENING =====================
+# Strictly additive companion to CPX/CPX2-CPX11 (named CPX14 to stay aligned & collision-free):
+#   - PAM limits/core=0, login.defs ENV_SUPATH check, deluser.conf, pam_lastlog check
+#   - /etc/profile.d/99-cpx14-shell.sh (ulimit -c 0 + interactive HISTTIMEFORMAT/histappend/noclobber)
+#   - SSH client/server extras (VerifyHostKeyDNS/VisualHostKey/UpdateHostKeys/CheckHostIP, ExposeAuthInfo/StreamLocalBindUnlink)
+#   - /etc/shells, legacy /etc/login.access, ~/.ssh/config & Git insteadOf/includeIf/safe.directory=* audits
+#   - Extra sysctls (ARP filter/evict, tcp_challenge_ack/invalid_ratelimit/mtu_probing/fastopen/no_metrics_save, bpf_jit_kallsyms)
+#   - systemd sleep/logind/journald/system drop-ins, Bluetooth, Avahi, NetworkManager privacy, APT TLS/_apt
+#   - Postfix client/sender, BIND9, Squid, SNMP, rsyncd, NFS exports, ProFTPD, PHP, MariaDB, PG, modern daemons
+#   - Docker/Podman/gem/cargo/composer, CUPS extras, GNOME dconf, Chromium/Firefox, fail2ban recidive, rkhunter
+#   - Webroot SQL/CMS backup leaks, SecureBoot & systemd-analyze exposure surface report
+# =================================================================================================
+
+CPX14_RAN="no"
+CPX14_REPORT="/var/log/cp-ext/cpx14-surface.txt"
+
+# ---------------------------------------------------------------------
+# CPX14-1: PAM limits/core, ENV_SUPATH/deluser/pam_lastlog, shell rc,
+#          SSH client/server extras, /etc/shells, ~/.ssh/config & Git
+# ---------------------------------------------------------------------
+ext14_auth_shell_ssh_git() {
+  echo -e "\n${CPX_CYAN}--- CPX14: limits/core, shell rc, SSH extras, /etc/shells, Git ---${N}"
+  local f h line tmp
+
+  # 1) Hard core-dump limit via /etc/security/limits.d/99-cpx14-core.conf (CIS).
+  if [ -d /etc/security/limits.d ]; then
+    f=/etc/security/limits.d/99-cpx14-core.conf
+    if [ ! -f "$f" ]; then
+      printf '# CyberPatriot CPX14 core dump restriction\n* hard core 0\n* soft core 0\n' > "$f"
+      chmod 644 "$f" 2>/dev/null
+      ext_change "limits14" "$f" "disabled core dumps via limits.d (* hard/soft core 0)"
+    fi
+  fi
+  for f in /etc/security/capability.conf /etc/security/namespace.conf /etc/security/limits.conf /etc/security/limits.d/*.conf; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    line=$(grep -vE '^[[:space:]]*(#|$)' "$f" 2>/dev/null | grep -iE '(unlimited|memlock|rtprio|cap_sys_admin|cap_dac_override|cap_setuid|cap_net_raw)' | head -n 5 | tr '\n' ' ')
+    [ -n "$line" ] && ext_todo "pam14" "Elevated rule in $f: ${line:0:200}"
+  done
+
+  # 2) /etc/login.defs unsafe ENV_SUPATH check, /etc/deluser.conf & pam_lastlog checks.
+  f=/etc/login.defs
+  if [ -f "$f" ]; then
+    line=$(grep -E '^[[:space:]]*ENV_SUPATH[[:space:]]+' "$f" 2>/dev/null | head -n 1)
+    case "$line" in
+      *":."*|"=.:"*|*" .:"*|*"/tmp"*|*"/home/"*)
+        ext_todo "login14" "Unsafe ENV_SUPATH in $f: $line" ;;
+    esac
+  fi
+  if [ -f /etc/deluser.conf ]; then
+    line=$(grep -E '^[[:space:]]*ONLY_IF_EMPTY[[:space:]]*=[[:space:]]*0' /etc/deluser.conf 2>/dev/null | head -n 1)
+    [ -n "$line" ] && ext_todo "accounts14" "/etc/deluser.conf has ONLY_IF_EMPTY=0 (review before account cleanup)"
+  fi
+  f=/etc/pam.d/common-session
+  if [ -f "$f" ] && ! grep -Eq 'pam_lastlog[.]so|pam_lastlog2[.]so' "$f"; then
+    ext_todo "pam14" "$f does not enable pam_lastlog/pam_lastlog2 showfailed (optional CIS info)"
+  fi
+
+  # 3) /etc/profile.d/99-cpx14-shell.sh (ulimit -c 0 + safe interactive history & noclobber).
+  if [ -d /etc/profile.d ]; then
+    f=/etc/profile.d/99-cpx14-shell.sh
+    if [ ! -f "$f" ]; then
+      cat > "$f" << 'CPX14_SHELL_EOF'
+# CyberPatriot CPX14 shell hardening
+ulimit -S -c 0 >/dev/null 2>&1 || true
+case "$-" in
+  *i*)
+    HISTSIZE=10000
+    HISTFILESIZE=20000
+    HISTTIMEFORMAT='%F %T '
+    HISTCONTROL=ignoredups:erasedups
+    shopt -s histappend 2>/dev/null || true
+    set -o noclobber 2>/dev/null || true
+    export HISTSIZE HISTFILESIZE HISTTIMEFORMAT HISTCONTROL
+    ;;
+esac
+CPX14_SHELL_EOF
+      chmod 644 "$f" 2>/dev/null
+      ext_change "shell14" "$f" "added ulimit -S -c 0 and interactive HISTTIMEFORMAT/histappend/noclobber"
+    fi
+  fi
+
+  # 4) SSH client hardening (/etc/ssh/ssh_config.d/99-cpx14.conf) + SSH server extras.
+  if [ -d /etc/ssh/ssh_config.d ]; then
+    f=/etc/ssh/ssh_config.d/99-cpx14.conf
+    if [ ! -f "$f" ]; then
+      printf '# CyberPatriot CPX14 SSH client hardening\nHost *\n  VerifyHostKeyDNS no\n  VisualHostKey yes\n  UpdateHostKeys no\n  CheckHostIP yes\n' > "$f"
+      chmod 644 "$f" 2>/dev/null
+      ext_change "ssh14" "$f" "added SSH client VerifyHostKeyDNS/VisualHostKey/UpdateHostKeys/CheckHostIP defaults"
+    fi
+  fi
+  if [ "${SSH_REQUIRED:-no}" = "yes" ] && command -v sshd >/dev/null 2>&1 && [ -f /etc/ssh/sshd_config ]; then
+    tmp=$(mktemp /tmp/cpx.XXXXXX 2>/dev/null) || tmp=""
+    if [ -n "$tmp" ]; then
+      cat /etc/ssh/sshd_config > "$tmp"
+      if ext_sshd_main_set /etc/ssh/sshd_config "ExposeAuthInfo no" "StreamLocalBindUnlink yes"; then
+        if sshd -t >/dev/null 2>&1; then
+          ext_change "ssh14" "/etc/ssh/sshd_config" "added ExposeAuthInfo no, StreamLocalBindUnlink yes"
+          systemctl reload ssh >/dev/null 2>&1 || systemctl reload sshd >/dev/null 2>&1 || true
+        else
+          cat "$tmp" > /etc/ssh/sshd_config
+          ext_fail "ssh14" "sshd -t rejected CPX14 sshd directives; restored"
+        fi
+      fi
+      rm -f "$tmp"
+    fi
+  fi
+
+  # 5) Audit /etc/shells and legacy /etc/login.access.
+  if [ -f /etc/shells ]; then
+    line=$(grep -vE '^[[:space:]]*(#|$)' /etc/shells 2>/dev/null | grep -iE '(/tmp/|/var/tmp/|/dev/shm/|/home/|python|perl|ruby|ncat|netcat|socat|php|node|nmap|screen|tmux)' | head -n 8 | tr '\n' ' ')
+    [ -n "$line" ] && ext_todo "accounts14" "Suspicious shell(s) in /etc/shells: $line"
+  fi
+  if [ -f /etc/login.access ]; then
+    line=$(grep -vE '^[[:space:]]*(#|$)' /etc/login.access 2>/dev/null | head -n 5 | tr '\n' ' ')
+    [ -n "$line" ] && ext_todo "pam14" "Active legacy /etc/login.access rule(s): ${line:0:180}"
+  fi
+
+  # 6) Audit per-user ~/.ssh/config and Git insteadOf/includeIf/safe.directory=*.
+  while IFS= read -r h <&4; do
+    f="$h/.ssh/config"
+    if [ -f "$f" ] && [ ! -L "$f" ]; then
+      line=$(grep -niE '^[[:space:]]*(ProxyCommand|LocalCommand|PermitLocalCommand[[:space:]]+yes|RemoteCommand|IdentityAgent)' "$f" 2>/dev/null | head -n 5 | tr '\n' ' ')
+      [ -n "$line" ] && ext_todo "ssh14" "Risky SSH client directive(s) in $f: ${line:0:220}"
+    fi
+    for f in "$h/.gitconfig" "$h/.config/git/config"; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      line=$(grep -niE '(insteadOf|includeIf|safe[.]directory[[:space:]]*=[[:space:]]*[*])' "$f" 2>/dev/null | head -n 5 | tr '\n' ' ')
+      [ -n "$line" ] && ext_todo "git14" "Risky Git directive(s) in $f: ${line:0:220}"
+    done
+  done 4< <(ext_homes)
+  if [ -f /etc/gitconfig ]; then
+    line=$(grep -niE '(insteadOf|includeIf|safe[.]directory[[:space:]]*=[[:space:]]*[*])' /etc/gitconfig 2>/dev/null | head -n 5 | tr '\n' ' ')
+    [ -n "$line" ] && ext_todo "git14" "Risky system Git directive(s) in /etc/gitconfig: ${line:0:220}"
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------
+# CPX14-2: Extra sysctl, systemd sleep/logind/journald/system drop-ins,
+#          Bluetooth, Avahi, NetworkManager privacy, APT TLS/_apt, UFW
+# ---------------------------------------------------------------------
+ext14_kernel_systemd_net() {
+  echo -e "\n${CPX_CYAN}--- CPX14: extra sysctl, systemd drop-ins, Bluetooth/Avahi/NM, APT TLS, UFW ---${N}"
+  local f tmp line k v
+
+  # 1) Additional safe kernel & network sysctls not in CPX/CPX2/CPX5.
+  f=/etc/sysctl.d/99-cp-ext14.conf
+  tmp=$(mktemp /tmp/cpx.XXXXXX 2>/dev/null) || tmp=""
+  if [ -n "$tmp" ]; then
+    {
+      echo "# CyberPatriot CPX14 extra kernel/network hardening"
+      for line in \
+        "net.ipv4.tcp_challenge_ack_limit=1000" \
+        "net.ipv4.tcp_invalid_ratelimit=500" \
+        "net.ipv4.conf.all.arp_evict_nocarrier=1" \
+        "net.ipv4.conf.default.arp_evict_nocarrier=1" \
+        "net.ipv4.conf.all.arp_filter=1" \
+        "net.ipv4.conf.default.arp_filter=1" \
+        "net.ipv4.tcp_mtu_probing=1" \
+        "net.ipv4.tcp_fastopen=0" \
+        "net.ipv4.tcp_no_metrics_save=1" \
+        "net.ipv4.tcp_max_orphans=16384" \
+        "net.ipv4.tcp_orphan_retries=2" \
+        "net.core.bpf_jit_kallsyms=0" \
+        "net.core.netdev_max_backlog=4096" \
+        "net.ipv6.conf.all.max_addresses=1" \
+        "net.ipv6.conf.default.max_addresses=1" \
+        "net.ipv6.conf.all.dad_transmits=1" \
+        "net.ipv6.conf.default.dad_transmits=1" \
+        "kernel.perf_cpu_time_max_percent=1" \
+        "kernel.perf_event_max_sample_rate=1000" \
+        "kernel.oops_limit=100" \
+        "kernel.warn_limit=100"; do
+        k="${line%%=*}"; v="${line#*=}"
+        [ -e "/proc/sys/${k//.//}" ] && echo "$k = $v"
+      done
+      [ -e /proc/sys/net/ipv4/ip_local_port_range ] && echo "net.ipv4.ip_local_port_range = 32768 60999"
+    } > "$tmp"
+    if [ -s "$tmp" ] && ! cmp -s "$tmp" "$f"; then
+      ext_backup "$f"
+      cat "$tmp" > "$f"
+      chmod 644 "$f" 2>/dev/null
+      sysctl --system >/dev/null 2>&1 || true
+      ext_change "sysctl14" "$f" "applied extra CPX14 kernel/network sysctl values"
+    fi
+    rm -f "$tmp"
+  fi
+
+  # Report unprivileged_userns_clone & /proc hidepid without breaking browser sandboxes/CCS.
+  if [ -e /proc/sys/kernel/unprivileged_userns_clone ]; then
+    v=$(sysctl -n kernel.unprivileged_userns_clone 2>/dev/null)
+    [ "$v" = "1" ] && ext_todo "kernel14" "kernel.unprivileged_userns_clone=1 (left as-is to protect browser sandboxes; verify README)"
+  fi
+  line=$(awk '$2 == "/proc" {print $4; exit}' /proc/mounts 2>/dev/null)
+  case ",$line," in
+    *,hidepid=*) ;;
+    *) ext_todo "kernel14" "/proc mounted without hidepid (info only: $line)" ;;
+  esac
+
+  # 2) systemd sleep, logind, journald, and system manager drop-ins.
+  if [ -d /etc/systemd ]; then
+    mkdir -p /etc/systemd/sleep.conf.d /etc/systemd/logind.conf.d /etc/systemd/journald.conf.d /etc/systemd/system.conf.d 2>/dev/null
+    f=/etc/systemd/sleep.conf.d/99-cpx14.conf
+    if [ ! -f "$f" ]; then
+      printf '[Sleep]\nAllowHibernation=no\nAllowHybridSleep=no\nAllowSuspendThenHibernate=no\n' > "$f"
+      chmod 644 "$f" 2>/dev/null
+      ext_change "systemd14" "$f" "disabled hibernation/hybrid sleep"
+    fi
+    f=/etc/systemd/logind.conf.d/99-cpx14.conf
+    if [ ! -f "$f" ]; then
+      printf '[Login]\nHandlePowerKey=ignore\nHandleHibernateKey=ignore\nIdleAction=ignore\n' > "$f"
+      chmod 644 "$f" 2>/dev/null
+      ext_change "systemd14" "$f" "hardened logind power/hibernate key actions"
+    fi
+    f=/etc/systemd/journald.conf.d/99-cpx14.conf
+    if [ ! -f "$f" ]; then
+      printf '[Journal]\nRuntimeMaxUse=200M\nSyncIntervalSec=1m\nRateLimitIntervalSec=30s\nRateLimitBurst=10000\nMaxRetentionSec=1month\n' > "$f"
+      chmod 644 "$f" 2>/dev/null
+      ext_change "systemd14" "$f" "set journald RuntimeMaxUse/SyncIntervalSec/RateLimit/MaxRetentionSec"
+      systemctl restart systemd-journald >/dev/null 2>&1 || true
+    fi
+    f=/etc/systemd/system.conf.d/99-cpx14.conf
+    if [ ! -f "$f" ]; then
+      printf '[Manager]\nDefaultTimeoutStopSec=30s\nDefaultTasksMax=4096\n' > "$f"
+      chmod 644 "$f" 2>/dev/null
+      ext_change "systemd14" "$f" "set systemd DefaultTimeoutStopSec=30s and DefaultTasksMax=4096"
+    fi
+  fi
+
+  # 3) Bluetooth, Avahi, and NetworkManager privacy defaults.
+  f=/etc/bluetooth/main.conf
+  if [ -f "$f" ] && [ "${REQ_BLUETOOTH:-no}" != "yes" ]; then
+    ext_ini_set "$f" Policy AutoEnable false bluetooth14 || true
+    ext_ini_set "$f" General JustWorksRepairing never bluetooth14 || true
+    ext_ini_set "$f" General DiscoverableTimeout 0 bluetooth14 || true
+    ext_ini_set "$f" General PairableTimeout 0 bluetooth14 || true
+  fi
+  f=/etc/avahi/avahi-daemon.conf
+  if [ -f "$f" ] && [ "${REQ_AVAHI:-no}" != "yes" ]; then
+    ext_ini_set "$f" reflector enable-reflector no avahi14 || true
+    ext_ini_set "$f" wide-area enable-wide-area no avahi14 || true
+    ext_ini_set "$f" server disallow-other-users yes avahi14 || true
+    ext_ini_set "$f" publish disable-publishing yes avahi14 || true
+    ext_ini_set "$f" publish disable-user-service-publishing yes avahi14 || true
+  fi
+  if [ -d /etc/NetworkManager/conf.d ]; then
+    f=/etc/NetworkManager/conf.d/99-cpx14-privacy.conf
+    if [ ! -f "$f" ]; then
+      printf '# CyberPatriot CPX14 NetworkManager privacy\n[device]\nwifi.scan-rand-mac-address=yes\n[connection]\nipv6.ip6-privacy=2\n' > "$f"
+      chmod 644 "$f" 2>/dev/null
+      ext_change "network14" "$f" "enabled Wi-Fi scan MAC randomization and IPv6 privacy extensions"
+    fi
+  fi
+
+  # 4) Safe APT TLS & _apt sandbox hardening (keeps HTTP redirects working for mirrors).
+  if [ -d /etc/apt/apt.conf.d ]; then
+    f=/etc/apt/apt.conf.d/99cpx14-hardening
+    if [ ! -f "$f" ]; then
+      cat > "$f" << 'CPX14_APT_EOF'
+Acquire::https::Verify-Peer "true";
+Acquire::https::Verify-Host "true";
+APT::Sandbox::User "_apt";
+CPX14_APT_EOF
+      chmod 644 "$f" 2>/dev/null
+      ext_change "apt14" "$f" "enforced HTTPS peer/host verify and _apt sandbox"
+    fi
+  fi
+
+  # 5) Check UFW IPv6 consistency and enable logging if off.
+  if [ -f /etc/default/ufw ]; then
+    grep -Eq '^IPV6=yes' /etc/default/ufw || ext_todo "firewall14" "/etc/default/ufw does not have IPV6=yes"
+  fi
+  if command -v ufw >/dev/null 2>&1 && ufw status verbose 2>/dev/null | grep -q 'Logging: off'; then
+    ufw logging on >/dev/null 2>&1 && ext_change "firewall14" "ufw" "enabled UFW logging" || true
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------
+# CPX14-3: Mail/DNS/Squid/SNMP/rsync/NFS/ProFTPD, PHP/DB/modern daemons,
+#          Containers/dev ecosystems, CUPS/GNOME/Browsers/fail2ban/rkhunter,
+#          webroot SQL/CMS leaks, SecureBoot & systemd-analyze report
+# ---------------------------------------------------------------------
+ext14_services_apps_supplychain() {
+  echo -e "\n${CPX_CYAN}--- CPX14: Mail/DNS/Squid/SNMP/NFS/FTP, PHP/DB, Containers, CUPS/GNOME/Browsers, fail2ban/rkhunter ---${N}"
+  local f d ch line k p
+
+  # 1) Postfix, BIND9, Squid, SNMP, rsyncd, NFS, ProFTPD.
+  if command -v postconf >/dev/null 2>&1 && [ -f /etc/postfix/main.cf ]; then
+    ext_backup /etc/postfix/main.cf
+    if postconf -e 'smtpd_client_restrictions = permit_mynetworks, reject_unknown_client_hostname' \
+                  'smtpd_sender_restrictions = reject_non_fqdn_sender, reject_unknown_sender_domain' >/dev/null 2>&1; then
+      if postfix check >/dev/null 2>&1; then
+        ext_change "postfix14" "/etc/postfix/main.cf" "tightened client/sender restrictions"
+        ext_restart_or_restore postfix /etc/postfix/main.cf || true
+      else
+        ext_todo "postfix14" "postfix check flagged warnings after CPX14 postconf update - review /etc/postfix/main.cf"
+      fi
+    fi
+  fi
+  f=/etc/bind/named.conf.options
+  if [ -f "$f" ]; then
+    grep -Eq 'recursion[[:space:]]+no' "$f" || ext_todo "dns14" "BIND9 $f does not set 'recursion no;' (verify README)"
+    grep -Eq 'allow-transfer' "$f" || ext_todo "dns14" "BIND9 $f missing explicit 'allow-transfer { none; };'"
+    grep -Eq 'dnssec-validation' "$f" || ext_todo "dns14" "BIND9 $f missing 'dnssec-validation auto;'"
+  fi
+  f=/etc/squid/squid.conf
+  if [ -f "$f" ] && [ "${REQ_SQUID:-no}" != "yes" ]; then
+    ch=0
+    grep -Eq '^[[:space:]]*via[[:space:]]+off' "$f" || { ext_backup "$f"; printf 'via off\n' >> "$f"; ch=1; }
+    grep -Eq '^[[:space:]]*forwarded_for[[:space:]]+(off|delete)' "$f" || { ext_backup "$f"; printf 'forwarded_for delete\n' >> "$f"; ch=1; }
+    [ "$ch" -eq 1 ] && ext_change "squid14" "$f" "set via off and forwarded_for delete"
+  fi
+  f=/etc/snmp/snmpd.conf
+  if [ -f "$f" ]; then
+    line=$(grep -niE '^[[:space:]]*(rocommunity|rwcommunity|trapsink|trap2sink|agentaddress)[[:space:]]' "$f" 2>/dev/null | head -n 10 | tr '\n' ' ')
+    [ -n "$line" ] && ext_todo "snmp14" "Review SNMPv1/v2c/listener settings in $f: ${line:0:240}"
+  fi
+  f=/etc/rsyncd.conf
+  if [ -f "$f" ]; then
+    grep -Eqi '^[[:space:]]*use chroot[[:space:]]*=[[:space:]]*yes' "$f" || ext_todo "rsync14" "$f lacks 'use chroot = yes'"
+    grep -Eqi '^[[:space:]]*read only[[:space:]]*=[[:space:]]*yes' "$f" || ext_todo "rsync14" "$f lacks 'read only = yes'"
+  fi
+  f=/etc/exports
+  if [ -f "$f" ]; then
+    line=$(grep -vE '^[[:space:]]*(#|$)' "$f" 2>/dev/null | grep -E '(no_root_squash|insecure|[*]\(|all_squash)' | head -n 8 | tr '\n' ' ')
+    [ -n "$line" ] && ext_todo "nfs14" "Risky NFS export options in $f: ${line:0:240}"
+  fi
+  f=/etc/proftpd/proftpd.conf
+  if [ -f "$f" ]; then
+    for line in "RequireValidShell on" "DefaultRoot ~" "RootLogin off"; do
+      k="${line%% *}"
+      grep -Eqi "^[[:space:]]*$k[[:space:]]" "$f" || ext_todo "ftp14" "ProFTPD $f missing '$line'"
+    done
+  fi
+
+  # 2) PHP extras, MariaDB/MySQL secure-file-priv, PostgreSQL, modern daemon checks.
+  for f in /etc/php/*/apache2/php.ini /etc/php/*/fpm/php.ini /etc/php/*/cli/php.ini; do
+    [ -f "$f" ] || continue
+    ext_kv "$f" short_open_tag Off " = " php14 || true
+    ext_kv "$f" session.sid_length 48 " = " php14 || true
+    ext_kv "$f" session.sid_bits_per_character 6 " = " php14 || true
+  done
+  if [ -d /etc/mysql/conf.d ] && [ -d /var/lib/mysql-files ]; then
+    f=/etc/mysql/conf.d/99-cpx14.cnf
+    if [ ! -f "$f" ]; then
+      printf '[mysqld]\nsecure-file-priv = /var/lib/mysql-files\n' > "$f"
+      chmod 644 "$f" 2>/dev/null
+      ext_change "mysql14" "$f" "set secure-file-priv = /var/lib/mysql-files"
+      ext_restart_or_restore mariadb "$f" || ext_restart_or_restore mysql "$f" || true
+    fi
+  fi
+  for f in /etc/postgresql/*/main/postgresql.conf; do
+    [ -f "$f" ] || continue
+    ext_kv "$f" log_min_duration_statement 1000 " = " postgres14 || true
+    ext_kv "$f" row_security on " = " postgres14 || true
+    ext_kv "$f" ssl_min_protocol_version "'TLSv1.2'" " = " postgres14 || true
+  done
+  for p in valkey traefik clickhouse node_exporter portainer ollama kubelet etcd; do
+    if command -v "$p" >/dev/null 2>&1 || systemctl is-active --quiet "$p" 2>/dev/null; then
+      ext_todo "services14" "Modern daemon/tool '$p' detected - verify README authorizes and binds to loopback/TLS"
+    fi
+  done
+
+  # 3) Container config checks & extra dev package ecosystems (gem/cargo/composer).
+  f=/etc/docker/daemon.json
+  if [ -f "$f" ]; then
+    for k in userns-remap live-restore no-new-privileges default-ulimits; do
+      grep -q "\"$k\"" "$f" || ext_todo "docker14" "Docker $f missing '$k'"
+    done
+  fi
+  f=/etc/containers/registries.conf
+  if [ -f "$f" ] && ! grep -Eqi 'short-name-mode[[:space:]]*=[[:space:]]*"enforcing"' "$f"; then
+    ext_todo "podman14" "$f does not enforce short-name-mode = \"enforcing\""
+  fi
+  if command -v gem >/dev/null 2>&1; then
+    line=$(gem list --no-versions 2>/dev/null | grep -iE '^(metasploit|ronin|evil-winrm|wpscan|bettercap|msf|snmp|pcap)' | tr '\n' ' ')
+    [ -n "$line" ] && ext_todo "packages14" "Risky Ruby gem(s) installed: $line"
+  fi
+  if command -v cargo >/dev/null 2>&1 && [ -d /root/.cargo/bin ]; then
+    line=$(ls /root/.cargo/bin 2>/dev/null | tr '\n' ' ')
+    [ -n "$line" ] && ext_todo "packages14" "Root cargo binaries installed: ${line:0:160}"
+  fi
+  if command -v composer >/dev/null 2>&1; then
+    line=$(composer global show --no-interaction 2>/dev/null | head -n 10 | tr '\n' ' ')
+    [ -n "$line" ] && ext_todo "packages14" "Global Composer packages: ${line:0:180}"
+  fi
+
+  # 4) CUPS extras, GNOME privacy dconf, Chromium/Firefox extras, fail2ban/rkhunter.
+  f=/etc/cups/cupsd.conf
+  if [ -f "$f" ] && [ "${REQ_PRINTING:-no}" != "yes" ]; then
+    ch=0
+    ext_kv "$f" BrowseLocalProtocols none " " cups14 && ch=1 || true
+    ext_kv "$f" DefaultEncryption Required " " cups14 && ch=1 || true
+    ext_kv "$f" JobSheets none " " cups14 && ch=1 || true
+    ext_kv "$f" JobPrivateAccess default " " cups14 && ch=1 || true
+    ext_kv "$f" JobPrivateValues default " " cups14 && ch=1 || true
+    ext_kv "$f" SubscriptionPrivateAccess default " " cups14 && ch=1 || true
+    ext_kv "$f" SubscriptionPrivateValues default " " cups14 && ch=1 || true
+    [ "$ch" -eq 1 ] && ext_restart_or_restore cups "$f" || true
+    grep -Eq '^[[:space:]]*SystemGroup[[:space:]]+.*(all|everyone|users)' "$f" && ext_todo "cups14" "Overly broad CUPS SystemGroup in $f"
+  fi
+  if [ -d /etc/dconf/db/local.d ]; then
+    f=/etc/dconf/db/local.d/00-cpx14-privacy
+    if [ ! -f "$f" ]; then
+      cat > "$f" << 'CPX14_DCONF_EOF'
+[org/gnome/desktop/media-handling]
+automount-open=false
+
+[org/gnome/desktop/screensaver]
+ubuntu-lock-on-suspend=true
+
+[org/gnome/desktop/privacy]
+remove-old-temp-files=true
+remove-old-trash-files=true
+old-files-age=uint32 7
+CPX14_DCONF_EOF
+      chmod 644 "$f" 2>/dev/null
+      command -v dconf >/dev/null 2>&1 && dconf update >/dev/null 2>&1 || true
+      ext_change "desktop14" "$f" "applied GNOME automount-open/lock-on-suspend/privacy dconf defaults"
+    fi
+  fi
+  for d in /etc/opt/chrome/policies/managed /etc/chromium/policies/managed /etc/brave/policies/managed /etc/opt/edge/policies/managed; do
+    [ -d "$d" ] || continue
+    f="$d/99-cpx14.json"
+    if [ ! -f "$f" ]; then
+      cat > "$f" << 'CPX14_CHROME_EOF'
+{
+  "QuicAllowed": false,
+  "AllowOutdatedPlugins": false,
+  "BackgroundModeEnabled": false,
+  "CloudReportingEnabled": false,
+  "WebRtcEventLogCollectionAllowed": false,
+  "DefaultSerialGuardSetting": 2,
+  "DefaultUsbGuardSetting": 2,
+  "DefaultBluetoothGuardSetting": 2
+}
+CPX14_CHROME_EOF
+      chmod 644 "$f" 2>/dev/null
+      ext_change "browser14" "$f" "applied Chromium/Chrome/Brave/Edge CPX14 privacy/hardware-guard policy"
+    fi
+  done
+  for f in /etc/firefox/policies/policies.json /usr/lib/firefox/distribution/policies.json /usr/lib/firefox-esr/distribution/policies.json; do
+    [ -f "$f" ] || continue
+    grep -q '"DisableFirefoxAccounts"' "$f" || ext_todo "browser14" "Firefox policy $f missing DisableFirefoxAccounts"
+    grep -q '"HttpsOnlyMode"' "$f" || ext_todo "browser14" "Firefox policy $f missing HttpsOnlyMode"
+  done
+  if [ -d /etc/fail2ban/jail.d ]; then
+    f=/etc/fail2ban/jail.d/99-cpx14-defaults.local
+    if [ ! -f "$f" ]; then
+      printf '[DEFAULT]\nignoreip = 127.0.0.1/8 ::1\nbackend = systemd\n' > "$f"
+      [ -f /var/log/fail2ban.log ] && printf '\n[recidive]\nenabled = true\nlogpath = /var/log/fail2ban.log\nbantime = 1w\nfindtime = 1d\nmaxretry = 5\n' >> "$f"
+      chmod 644 "$f" 2>/dev/null
+      ext_change "fail2ban14" "$f" "added fail2ban ignoreip/systemd backend and recidive jail"
+      ext_restart_or_restore fail2ban "$f" || true
+    fi
+  fi
+  if [ -f /etc/rkhunter.conf ]; then
+    line=$(grep -niE '^[[:space:]]*(ALLOWHIDDENDIR|ALLOWHIDDENFILE|ALLOWDEVFILE|WEB_CMD)' /etc/rkhunter.conf /etc/rkhunter.conf.local 2>/dev/null | head -n 10 | tr '\n' ' ')
+    [ -n "$line" ] && ext_todo "rkhunter14" "Review rkhunter overrides: ${line:0:220}"
+    grep -Eq '^[[:space:]]*PKGMGR[[:space:]]*=[[:space:]]*DPKG' /etc/rkhunter.conf /etc/rkhunter.conf.local 2>/dev/null || ext_todo "rkhunter14" "rkhunter PKGMGR=DPKG not set"
+  fi
+
+  # 5) Webroot SQL dump / CMS backup artifacts (report-only).
+  for d in /var/www /srv/www /srv/http; do
+    [ -d "$d" ] || continue
+    line=$(find "$d" -maxdepth 4 -type f \( -iname 'backup.sql' -o -iname 'dump.sql' -o -iname 'db.sql' -o -iname '*.sql.bak' -o -iname 'wp-config.php.bak' -o -iname 'settings.php.bak' -o -iname 'LocalSettings.php.bak' -o -iname 'configuration.php.bak' -o -iname 'phpinfo*.php' \) 2>/dev/null | head -n 20 | tr '\n' ' ')
+    [ -n "$line" ] && ext_todo "web14" "Exposed SQL/CMS backup or phpinfo artifact(s) under $d: ${line:0:260}"
+  done
+
+  # 6) Write CPX14 surface report (SecureBoot, systemd-analyze exposure, APT sources).
+  mkdir -p /var/log/cp-ext 2>/dev/null || true
+  {
+    echo "=== CPX14 Surface Report ($(date '+%F %T')) ==="
+    echo "--- SecureBoot ---"
+    if command -v mokutil >/dev/null 2>&1; then mokutil --sb-state 2>&1 || true; else echo "mokutil not installed"; fi
+    echo "--- systemd-analyze security (highest exposure, top 15) ---"
+    if command -v systemd-analyze >/dev/null 2>&1; then systemd-analyze security --no-pager 2>/dev/null | sort -k2 -rn | head -n 15 || true; else echo "unavailable"; fi
+    echo "--- /etc/apt/sources.list* summary ---"
+    grep -rnE '^(deb|URIs:)' /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null | head -n 30 || true
+  } > "$CPX14_REPORT" 2>/dev/null || true
+  chmod 600 "$CPX14_REPORT" 2>/dev/null || true
+  log "[CPX14] surface report written to $CPX14_REPORT"
+  return 0
+}
+
+# ---------------------------------------------------------------------
+# CPX14 Entry Points
+# ---------------------------------------------------------------------
+sec_ext14_aggressive() {
+  local step
+  [ "${SELF_TEST:-no}" = "yes" ] && return 0
+  [ "${AUDIT_ONLY:-no}" = "yes" ] && return 0
+  if [ "${CPX_RAN:-no}" != "yes" ] && [ "${CPX2_RAN:-no}" != "yes" ] && [ "${CPX3_RAN:-no}" != "yes" ] && [ "${CPX4_RAN:-no}" != "yes" ] && [ "${CPX5_RAN:-no}" != "yes" ]; then
+    ask "Run Extension Pack v14 (CPX14: limits/core, shell rc, SSH/Git, extra sysctls, systemd/BT/Avahi/NM/APT, Postfix/BIND/Squid/SNMP/NFS/PHP/DB/CUPS/dconf/browsers/fail2ban)?" "Y" || return 0
+    ext_init
+  fi
+  echo -e "\n${Y}=== Extension Pack v14 (CPX14): transport, desktop, supply-chain & service hardening ===${N}"
+  for step in ext14_auth_shell_ssh_git ext14_kernel_systemd_net ext14_services_apps_supplychain; do
+    declare -F "$step" >/dev/null 2>&1 || continue
+    "$step" || ext_fail "$step" "CPX14 step reported an error"
+  done
+  CPX14_RAN="yes"
+  log "[CPX14] completed (cumulative ledger: $CPX_CHANGES changes, $CPX_TODOS todos, $CPX_FAILS failures)"
+  return 0
+}
+
+sec_ext14_health() {
+  local prev_p="${CPX_HC_PASS:-0}" prev_f="${CPX_HC_FAIL:-0}" p14 f14
+  [ "${CPX14_RAN:-no}" = "yes" ] || return 0
+  echo -e "\n${CPX_CYAN}=== Extension Pack v14 (CPX14) read-back verification ===${N}"
+  if [ -e /proc/sys/net/ipv4/conf/all/arp_filter ]; then
+    if [ "$(sysctl -n net.ipv4.conf.all.arp_filter 2>/dev/null)" = "1" ]; then
+      ext_hc "CPX14 sysctl arp_filter = 1" PASS
+    else
+      ext_hc "CPX14 sysctl arp_filter = 1" FAIL "not 1"
+    fi
+  fi
+  if [ -d /etc/security/limits.d ]; then
+    if [ -f /etc/security/limits.d/99-cpx14-core.conf ]; then ext_hc "CPX14 limits.d core=0 present" PASS
+    else ext_hc "CPX14 limits.d core=0 present" FAIL "missing"; fi
+  fi
+  if [ -d /etc/apt/apt.conf.d ]; then
+    if [ -f /etc/apt/apt.conf.d/99cpx14-hardening ]; then ext_hc "CPX14 APT TLS/_apt drop-in present" PASS
+    else ext_hc "CPX14 APT TLS/_apt drop-in present" FAIL "missing"; fi
+  fi
+  if [ -s "$CPX14_REPORT" ]; then ext_hc "CPX14 surface report written" PASS "$CPX14_REPORT"
+  else ext_hc "CPX14 surface report written" FAIL "missing"; fi
+  p14=$((CPX_HC_PASS - prev_p))
+  f14=$((CPX_HC_FAIL - prev_f))
+  echo "  CPX14 Verification: $p14 passed, $f14 failed  (report: $CPX14_REPORT)"
+  log "[CPX14] verification: $p14 passed, $f14 failed"
+  return 0
+}
+# ===================== END OF EXTENSION PACK V14 (CPX14) =====================
+
 # ---------------------------------------------------------------------
 # EXECUTE MODULES (core modules + Extension Pack)
 # ---------------------------------------------------------------------
@@ -18170,11 +20654,15 @@ sec_ext6_aggressive
 sec_ext7_aggressive
 sec_ext8_aggressive
 sec_ext9_aggressive
+sec_ext10_aggressive
+sec_ext11_aggressive
+sec_ext14_aggressive
 sec_upgrade
 sec_guide_108_audit
 sec_training_round2_exact
 sec_final_sweep
 ext_backup_sweep
+sec_ext10_readme
 sec_health
 sec_known_points
 sec_verify
@@ -18186,6 +20674,9 @@ sec_ext5_health
 sec_ext6_health
 sec_ext8_health
 sec_ext9_health
+sec_ext10_health
+sec_ext11_health
+sec_ext14_health
 sec_ext7_health
 ext9_save_results
 ext_start_background_upgrade

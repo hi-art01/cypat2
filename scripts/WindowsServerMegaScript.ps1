@@ -353,6 +353,691 @@ function Merge-List {
     return @((@($Base) + @($Extra)) | Where-Object { $_ } | Select-Object -Unique)
 }
 
+# ---------------------------------------------------------------------
+# CATALOG OF PROGRAMS THAT DO NOT BELONG ON A COMPETITION COMPUTER
+# One line each:  product name, other names | program files (for copies without an installer)
+# The README always wins: anything typed as "software to keep" is skipped.
+# ---------------------------------------------------------------------
+$script:CpxCatalogText = @'
+[password cracker]
+Cain & Abel, Cain and Abel|cain.exe, abel.exe, ca_setup.exe
+John the Ripper, Johnny|john.exe, johnny.exe
+Hashcat|hashcat.exe, hashcat32.exe, hashcat64.exe
+Ophcrack|ophcrack.exe, ophcrack_nogui.exe
+L0phtCrack|lc7.exe, lc6.exe, lc5.exe
+THC Hydra, xHydra|hydra.exe, xhydra.exe, pw-inspector.exe
+Medusa Parallel|medusa.exe
+Ncrack|ncrack.exe
+Patator|patator.exe
+RainbowCrack|rcrack.exe, rcrack_gui.exe, rtgen.exe, rtsort.exe
+Brutus AET2|brutusa2.exe, brutus.exe
+Hash Suite|hash_suite_32.exe, hash_suite_64.exe
+InsidePro, PasswordsPro|passwordspro.exe, saminside.exe
+Passware Kit|passwarekit.exe
+Elcomsoft|aopr.exe, archpr.exe, ppa.exe
+PassFab, iSunshare|passfab.exe
+Advanced Archive Password Recovery|archpr.exe
+fcrackzip|fcrackzip.exe
+KRyLack|krylack.exe
+RAR Password Unlocker|rarpasswordunlocker.exe
+Windows Password Reset, Windows Password Recovery Tool|windowspasswordreset.exe
+Offline NT Password, chntpw|chntpw.exe
+PCUnlocker|pcunlocker.exe
+Hash Cracker, HashTab Cracker|hashcracker.exe, md5cracker.exe
+[password stealer]
+Mimi*katz|mimi*katz.exe, mimi*love.exe, mimi*lib.dll
+LaZagne|lazagne.exe, lazagne_x64.exe, lazagneforensic.exe
+PwDump|pwdump.exe, pwdump6.exe, pwdump7.exe, pwdump8.exe
+FgDump|fgdump.exe, cachedump.exe, pstgdump.exe
+Gsecdump|gsecdump.exe
+Windows Credentials Editor|wce.exe, wce32.exe, wce64.exe
+Quarks PwDump|quarkspwdump.exe
+SafetyKatz|safetykatz.exe, sharpkatz.exe, betterkatz.exe
+SharpDPAPI, SharpChrome|sharpdpapi.exe, sharpchrome.exe, sharpweb.exe
+NanoDump|nanodump.exe, nanodump.x64.exe
+HandleKatz, PPLdump|handlekatz.exe, ppldump.exe, pplblade.exe
+WebBrowserPassView|webbrowserpassview.exe
+Mail PassView|mailpv.exe
+ChromePass|chromepass.exe
+PasswordFox|passwordfox.exe
+IE PassView|iepv.exe
+MessenPass|mspass.exe
+Network Password Recovery|netpass.exe, netpass64.exe
+Protected Storage PassView|pspv.exe
+Dialupass|dialupass.exe
+RouterPassView|routerpassview.exe
+WirelessKeyView|wirelesskeyview.exe
+SniffPass|sniffpass.exe
+BulletsPassView|bulletspassview.exe
+VNCPassView|vncpassview.exe
+Remote Desktop PassView|rdpv.exe
+CredentialsFileView, VaultPasswordView|credentialsfileview.exe, vaultpasswordview.exe
+LSASecretsView, LSASecretsDump|lsasecretsview.exe, lsasecretsdump.exe
+PstPassword|pstpassword.exe
+Asterisk Logger, Asterisk Key|astlog.exe, asteriskkey.exe
+ProduKey|produkey.exe
+Browser Password Dump|browserpassworddump.exe
+HackBrowserData|hack-browser-data.exe, hackbrowserdata.exe
+[network scanner]
+Nmap, Zenmap|nmap.exe, zenmap.exe, ndiff.exe, nping.exe
+Masscan|masscan.exe, masscan64.exe
+ZMap|zmap.exe
+RustScan|rustscan.exe
+Naabu|naabu.exe
+Angry IP Scanner|ipscan.exe, ipscan-win64.exe, ipscan-win32.exe
+Advanced IP Scanner|advanced_ip_scanner.exe, advanced_ip_scanner_console.exe
+Advanced Port Scanner|advanced_port_scanner.exe
+SoftPerfect Network Scanner|netscan.exe, netscan64.exe
+SuperScan|superscan.exe, superscan4.exe
+MyLanViewer|mylanviewer.exe
+LanSpy|lanspy.exe
+Lansweeper Deep Scan|lansweeper.exe
+Global Network Inventory|globalnetworkinventory.exe
+NetBrute Scanner|netbrute.exe
+NBTScan|nbtscan.exe
+Unicornscan|unicornscan.exe
+PortQry UI|portqueryui.exe
+Colasoft|capsa.exe, macscanner.exe
+Free IP Scanner, Eusing|ipscanner.exe
+WhatWeb|whatweb.exe
+[vulnerability scanner]
+Nessus|nessusd.exe, nessuscli.exe, nessus-service.exe
+OpenVAS, Greenbone|openvas.exe
+Nexpose, InsightVM Console|nexserv.exe
+Acunetix|wvs.exe, wvsc.exe, acunetix.exe
+Netsparker, Invicti|netsparker.exe
+GFI LanGuard|languard.exe
+Retina Network Security|retina.exe
+Nikto|nikto.exe
+Nuclei|nuclei.exe
+Vega Vulnerability|vega.exe
+Shadow Security Scanner|sss.exe
+N-Stalker|nstalker.exe
+WPScan|wpscan.exe
+[web attack tool]
+Burp Suite|burpsuitecommunity.exe, burpsuitepro.exe, burpsuite.exe
+OWASP ZAP, Zed Attack Proxy, ZAP by Checkmarx|zap.exe
+sqlmap|sqlmap.exe
+Havij|havij.exe
+SQLninja, jSQL Injection|jsql.exe
+DirBuster|dirbuster.exe
+Gobuster|gobuster.exe
+ffuf|ffuf.exe
+Feroxbuster|feroxbuster.exe
+Wfuzz|wfuzz.exe
+w3af|w3af_gui.exe, w3af_console.exe
+XSSer, XSStrike|xsser.exe
+Fiddler|fiddler.exe, fiddler everywhere.exe
+Charles Proxy|charles.exe
+mitmproxy|mitmproxy.exe, mitmdump.exe, mitmweb.exe
+BeEF|beef.exe
+Commix|commix.exe
+[wireless attack tool]
+Aircrack-ng|aircrack-ng.exe, airodump-ng.exe, aireplay-ng.exe, airdecap-ng.exe
+Kismet|kismet.exe
+NetStumbler|netstumbler.exe
+inSSIDer|inssider.exe
+Acrylic Wi-Fi, Acrylic WiFi|acrylicwifi.exe
+CommView|cv.exe, cvwifi.exe
+Reaver|reaver.exe
+Wifite|wifite.exe
+JumpStart, Dumpper|jumpstart.exe, dumpper.exe
+CoWPAtty|cowpatty.exe
+[sniffer]
+Wireshark|wireshark.exe, tshark.exe, dumpcap.exe
+Npcap, WinPcap, USBPcap|npcap.exe, winpcap.exe, usbpcapcmd.exe
+WinDump|windump.exe
+Ettercap|ettercap.exe
+Bettercap|bettercap.exe
+NetworkMiner|networkminer.exe
+Microsoft Network Monitor|netmon.exe, nmcap.exe
+Microsoft Message Analyzer|messageanalyzer.exe
+SmartSniff|smsniff.exe
+Intercepter-NG|intercepter-ng.exe
+RawCap|rawcap.exe
+EtherApe|etherape.exe
+Capsa Free|capsa.exe
+NetCut|netcut.exe
+Evil FOCA|evilfoca.exe
+[exploit tool]
+Metasploit|msfconsole.exe, msfvenom.exe, msfd.exe, msfrpcd.exe
+Armitage|armitage.exe
+Cobalt Strike|cobaltstrike.exe, beacon.exe
+Core Impact|impact.exe
+Immunity CANVAS|canvas.exe
+PowerSploit, PowerShell Empire|powersploit.exe
+Covenant|covenant.exe, gruntstager.exe
+Sliver C2|sliver-client.exe, sliver-server.exe
+Havoc Framework|havoc.exe, demon.x64.exe
+Brute Ratel|badger_x64.exe
+Merlin Agent|merlinagent.exe
+CrackMapExec, NetExec|crackmapexec.exe, cme.exe, nxc.exe, netexec.exe
+Impacket|secretsdump.exe, wmiexec.exe, smbexec.exe, psexec_windows.exe, getuserspns.exe
+Responder, Inveigh|responder.exe, inveigh.exe
+Evil-WinRM|evil-winrm.exe
+Rubeus|rubeus.exe
+Kekeo|kekeo.exe
+Certify, Certipy|certify.exe, certipy.exe
+SharpHound, BloodHound|sharphound.exe, bloodhound.exe, azurehound.exe
+ADRecon, PingCastle Cloud|adrecon.exe
+Seatbelt|seatbelt.exe
+SharpUp|sharpup.exe
+winPEAS|winpeas.exe, winpeasx64.exe, winpeasx86.exe, winpeasany.exe
+Watson|watson.exe
+Snaffler|snaffler.exe
+Whisker|whisker.exe
+KrbRelay, KrbRelayUp|krbrelay.exe, krbrelayup.exe
+Kerbrute|kerbrute.exe, kerbrute_windows_amd64.exe
+JuicyPotato|juicypotato.exe, juicypotatong.exe
+RoguePotato, SweetPotato, GodPotato|roguepotato.exe, sweetpotato.exe, godpotato.exe, godpotato-net4.exe, hotpotato.exe, rottenpotato.exe, badpotato.exe
+PrintSpoofer|printspoofer.exe, printspoofer64.exe, printspoofer32.exe
+Incognito Token|incognito.exe
+Process Hollowing Tool|hollow.exe, donut.exe, scarecrow.exe
+Veil Evasion, Shellter|shellter.exe
+Social-Engineer Toolkit|setoolkit.exe
+Gophish|gophish.exe
+Koadic, Pupy RAT|pupy.exe, pupyx64.exe
+Netcat|nc.exe, nc64.exe, netcat.exe, nc111nt.exe
+Ncat|ncat.exe
+Cryptcat|cryptcat.exe
+Socat|socat.exe
+Powercat|powercat.exe
+Chisel|chisel.exe, chisel_windows_amd64.exe
+Ligolo|ligolo.exe, ligolo-ng.exe
+Ngrok|ngrok.exe
+frp Tunnel|frpc.exe, frps.exe
+PageKite, LocalTunnel, bore|pagekite.exe, bore.exe
+Proxychains|proxychains.exe, proxychains_win32_x64.exe
+reGeorg, Neo-reGeorg|regeorg.exe
+RemCom, PAExec|remcom.exe, remcomsvc.exe, paexec.exe
+CSExec|csexec.exe, csexecsvc.exe
+NSSM service wrapper hack|winexesvc.exe
+Yersinia|yersinia.exe
+Dsniff|dsniff.exe, arpspoof.exe
+Nemesis|nemesis.exe
+Hping|hping.exe, hping2.exe, hping3.exe
+Scapy|scapy.exe
+Maltego|maltego.exe
+theHarvester, Recon-ng, SpiderFoot|theharvester.exe, spiderfoot.exe
+FOCA|foca.exe
+[denial of service tool]
+LOIC, Low Orbit Ion Cannon|loic.exe
+HOIC, High Orbit Ion Cannon|hoic.exe, hoic2.1.exe
+XOIC|xoic.exe
+Slowloris, SlowHTTPTest|slowloris.exe, slowhttptest.exe
+GoldenEye DoS, HULK DoS|goldeneye.exe
+Tor's Hammer|torshammer.exe
+R-U-Dead-Yet|rudy.exe
+DDoSIM, PyLoris|ddosim.exe, pyloris.exe
+UDP Flooder|udpflood.exe, udpflooder.exe
+Email Bomber, SMS Bomber|emailbomber.exe, smsbomber.exe, mailbomber.exe
+[remote access trojan]
+DarkComet|darkcomet.exe
+njRAT, Bladabindi|njrat.exe
+NanoCore|nanocore.exe
+QuasarRAT, Quasar Client|quasar.exe
+AsyncRAT, DcRat, VenomRAT|asyncrat.exe, asyncclient.exe, dcrat.exe, venomrat.exe
+Remcos|remcos.exe
+XWorm|xworm.exe
+Poison Ivy|poisonivy.exe
+Sub7, SubSeven|sub7.exe, subseven.exe
+NetBus|netbus.exe, patch.netbus.exe
+Back Orifice|bo2k.exe, boserve.exe, bogui.exe
+Gh0st RAT|gh0st.exe
+BlackShades|blackshades.exe
+Orcus RAT|orcus.exe, orcus.administration.exe
+LuminosityLink|luminositylink.exe
+CyberGate RAT, Xtreme RAT|cybergate.exe, xtremerat.exe
+Imminent Monitor|imminentmonitor.exe
+Warzone RAT, Ave Maria|warzonerat.exe
+ProRat, Turkojan|prorat.exe, turkojan.exe
+Pandora RAT, Pandora hVNC|pandorarat.exe, hvnc.exe
+Meterpreter|meterpreter.exe, metsvc.exe, metsvc-server.exe
+[keylogger or spy program]
+Ardamax Keylogger|ardamax.exe, akl.exe
+Refog|mpk.exe, refog.exe
+Spyrix|spm.exe, spyrix.exe
+Kidlogger|kidlogger.exe
+Revealer Keylogger|rvlkl.exe, revealer.exe
+Actual Keylogger, Actual Spy|akeylogger.exe, actualspy.exe
+Elite Keylogger|elitekeylogger.exe
+Perfect Keylogger|bpk.exe
+All In One Keylogger|allinonekeylogger.exe
+Best Free Keylogger|bfk.exe
+Home Keylogger|homekeylogger.exe
+Free Keylogger|freekeylogger.exe
+SpyAgent, Spytech|sysdiag.exe.spy, spyagent.exe
+Hoverwatch|hoverwatch.exe
+FlexiSPY, mSpy|flexispy.exe, mspy.exe
+Realtime-Spy, SniperSpy|realtimespy.exe
+Wolfeye Keylogger|wolfeye.exe
+iSpy Keylogger, HawkEye Keylogger|ispykeylogger.exe, hawkeye.exe
+Micro Keylogger|microkeylogger.exe
+PC Pandora, WebWatcher|pcpandora.exe
+Snake Keylogger|snakekeylogger.exe
+StaffCop, Teramind|staffcop.exe
+[remote control program]
+TeamViewer|teamviewer.exe, teamviewer_service.exe, teamviewerqs.exe, tv_w32.exe, tv_x64.exe
+AnyDesk|anydesk.exe
+RustDesk|rustdesk.exe
+UltraVNC|winvnc.exe, uvnc_service.exe
+TightVNC|tvnserver.exe, tvnviewer.exe
+TigerVNC|winvnc4.exe
+RealVNC, VNC Server, VNC Viewer|vncserver.exe, vncserverui.exe
+TurboVNC, TurboVNC Server|turbovnc.exe
+Radmin, Radmin VPN|radmin.exe, rserver3.exe, rvpnmain.exe
+Ammyy Admin|aa_v3.exe, ammyy.exe, ammyy_admin.exe
+Supremo|supremo.exe, supremoservice.exe
+Splashtop|srserver.exe, srmanager.exe, splashtop_streamer.exe
+LogMeIn, GoToMyPC, GoToAssist|logmein.exe, g2svc.exe, g2comm.exe
+Hamachi|hamachi-2.exe, hamachi-2-ui.exe
+ScreenConnect, ConnectWise Control|screenconnect.clientservice.exe, screenconnect.windowsclient.exe
+Dameware|dwrcs.exe, dntus26.exe
+NoMachine|nxplayer.exe, nxserver.exe, nxnode.exe
+Remote Utilities|rutserv.exe, rfusclient.exe, rutview.exe
+NetSupport|client32.exe, pcictlui.exe
+AeroAdmin|aeroadmin.exe
+UltraViewer|ultraviewer_desktop.exe, ultraviewer_service.exe
+DWService, DWAgent|dwagent.exe, dwagsvc.exe
+MeshAgent, MeshCentral|meshagent.exe, meshagent64.exe, meshagent32.exe
+SimpleHelp|simplehelpcustomer.exe, simpleservice.exe
+Zoho Assist|zohomeeting.exe, za_connect.exe, zaservice.exe
+Iperius Remote|iperiusremote.exe
+HopToDesk|hoptodesk.exe
+LiteManager|romserver.exe, romfusclient.exe, romviewer.exe
+RemotePC|remotepcservice.exe, remotepcsuite.exe
+ISL Light, ISL AlwaysOn|isllight.exe, islalwaysonmonitor.exe
+Chrome Remote Desktop|remoting_host.exe
+Parsec|parsecd.exe
+Mikogo, ShowMyPC|mikogo-host.exe, showmypc.exe
+Alpemix, Getscreen|alpemix.exe, getscreen.exe
+Atera, Tactical RMM, Syncro, Action1|ateraagent.exe, tacticalrmm.exe, action1_agent.exe
+BeyondTrust Remote, Bomgar|bomgar-scc.exe
+PC Anywhere, pcAnywhere|awhost32.exe
+Jump Desktop|jumpconnect.exe
+ZeroTier|zerotier-one_x64.exe, zerotier_desktop_ui.exe
+Tailscale|tailscaled.exe, tailscale-ipn.exe
+[anonymizer or private VPN]
+Tor Browser|tor.exe, start tor browser.exe
+I2P|i2p.exe, i2psvc.exe
+Freenet|freenetlauncher.exe
+Psiphon|psiphon3.exe, psiphon-tunnel-core.exe
+UltraSurf|ultrasurf.exe, u.exe.ultrasurf
+Freegate|fg.exe.freegate, freegate.exe
+Lantern VPN|lantern.exe
+Hotspot Shield|hsscp.exe, hotspotshield.exe
+NordVPN|nordvpn.exe, nordvpn-service.exe
+ProtonVPN, Proton VPN|protonvpn.exe, protonvpn.client.exe
+ExpressVPN|expressvpn.exe, expressvpnd.exe
+Surfshark|surfshark.exe
+CyberGhost|cyberghost.exe
+Windscribe|windscribe.exe
+TunnelBear|tunnelbear.exe
+Private Internet Access|pia-client.exe, pia-service.exe
+Mullvad VPN|mullvad vpn.exe, mullvad-daemon.exe
+Hide.me VPN, HideMyAss|hidemyass.exe
+Hola VPN|hola.exe, hola_svc.exe
+Betternet, Touch VPN|betternet.exe
+Opera VPN, SetupVPN|setupvpn.exe
+Outline VPN|outline.exe
+SoftEther VPN Server|vpnserver.exe, vpnserver_x64.exe
+Shadowsocks, V2Ray, Clash for Windows|shadowsocks.exe, v2ray.exe, v2rayn.exe, clash for windows.exe
+Proxifier|proxifier.exe
+ProxyCap, SocksCap|pcapui.exe, sockscap64.exe
+CCProxy|ccproxy.exe
+[file sharing program]
+uTorrent|utorrent.exe, utorrentie.exe
+BitTorrent|bittorrent.exe
+qBittorrent|qbittorrent.exe
+Deluge|deluge.exe, deluged.exe, deluge-gtk.exe
+Transmission|transmission-qt.exe, transmission-daemon.exe
+Vuze, Azureus|azureus.exe, vuze.exe
+BiglyBT|biglybt.exe
+BitComet|bitcomet.exe
+BitLord|bitlord.exe
+Tixati|tixati.exe
+Tribler|tribler.exe
+WebTorrent|webtorrent.exe
+PicoTorrent, Halite, rTorrent|picotorrent.exe, halite.exe
+Popcorn Time|popcorn-time.exe, popcorntime.exe
+Stremio|stremio.exe
+FrostWire|frostwire.exe
+LimeWire, WireShare|limewire.exe, wireshare.exe
+BearShare, iMesh|bearshare.exe, imesh.exe
+Kazaa, Kazaa Lite, Grokster, Morpheus|kazaa.exe, kazaalite.exe
+eMule, aMule, eDonkey|emule.exe, amule.exe, edonkey2000.exe
+Shareaza|shareaza.exe
+Ares Galaxy|ares.exe
+Soulseek, SoulseekQt, Nicotine+|slsk.exe, soulseekqt.exe, nicotine.exe
+DC++, ApexDC, StrongDC, EiskaltDC|dcplusplus.exe, apexdc.exe, strongdc.exe
+Gnutella, Gnucleus, Phex|gnucleus.exe
+Internet Download Manager|idman.exe
+JDownloader|jdownloader2.exe, jdownloader.exe
+Free Download Manager|fdm.exe
+[game]
+Steam|steam.exe, steamservice.exe, steamwebhelper.exe
+Epic Games|epicgameslauncher.exe, epicwebhelper.exe
+Battle.net|battle.net.exe
+GOG Galaxy|galaxyclient.exe
+Ubisoft Connect, Uplay|ubisoftconnect.exe, uplay.exe, upc.exe
+EA app, EA Desktop|eadesktop.exe, origin.exe
+Origin Games, OriginThinSetup|originclientservice.exe
+Rockstar Games|rockstargameslauncher.exe, socialclub.exe
+Riot Client, Riot Vanguard|riotclientservices.exe, vgtray.exe
+Wargaming|wgc.exe
+Bethesda.net Launcher|bethesdanetlauncher.exe
+itch.io, itch Games|itch.exe
+Minecraft|minecraftlauncher.exe, minecraft.exe, minecraft.windows.exe
+TLauncher, MultiMC, Prism Launcher|tlauncher.exe, multimc.exe, prismlauncher.exe
+Lunar Client, Badlion|lunar client.exe, badlion client.exe
+Roblox|robloxplayerbeta.exe, robloxplayerlauncher.exe, robloxstudiobeta.exe
+Fortnite|fortniteclient-win64-shipping.exe, fortnitelauncher.exe
+Valorant|valorant.exe, valorant-win64-shipping.exe
+League of Legends|leagueclient.exe, league of legends.exe
+Counter-Strike|csgo.exe, cs2.exe, hl.exe, cstrike.exe
+Half-Life, Team Fortress, Garry's Mod|hl2.exe, tf_win64.exe, gmod.exe
+Dota 2|dota2.exe
+Overwatch|overwatch.exe
+Hearthstone|hearthstone.exe
+World of Warcraft|wow.exe, wowclassic.exe
+StarCraft, Diablo|starcraft.exe, sc2.exe, diablo iii.exe
+Warcraft III|warcraft iii.exe, war3.exe
+Apex Legends|r5apex.exe
+PUBG|tslgame.exe
+Rocket League|rocketleague.exe
+Grand Theft Auto|gta5.exe, gta_sa.exe, gta-vc.exe
+Call of Duty|cod.exe, blackops.exe, modernwarfare.exe
+Among Us|among us.exe
+Terraria|terraria.exe, terrariaserver.exe
+Stardew Valley|stardew valley.exe
+Genshin Impact|genshinimpact.exe, yuanshen.exe
+World of Tanks, World of Warships|worldoftanks.exe, worldofwarships.exe
+War Thunder|aces.exe
+osu!|osu!.exe
+Geometry Dash|geometrydash.exe
+Among Trees, Fall Guys|fallguys_client_game.exe
+The Sims|ts4_x64.exe, ts4.exe, sims3launcher.exe
+Civilization|civilizationvi.exe, civilizationv.exe
+Age of Empires|aoe2de_s.exe, empires2.exe, age2_x1.exe
+Command & Conquer, OpenRA|openra.exe, redalert.exe
+Hearts of Iron, Europa Universalis|hoi4.exe, eu4.exe
+Doom, DOOM Eternal|doom.exe, doomx64.exe, doometernalx64vk.exe
+GZDoom, ZDoom, Chocolate Doom, Doomsday Engine|gzdoom.exe, zdoom.exe, chocolate-doom.exe, doomsday.exe
+Quake, ioquake3, QuakeSpasm|quake.exe, quake3.exe, ioquake3.exe, quakespasm.exe
+OpenArena|openarena.exe
+Unreal Tournament|unrealtournament.exe, ut2004.exe
+Xonotic, Nexuiz|xonotic.exe, nexuiz.exe
+AssaultCube|ac_client.exe
+Sauerbraten, Cube 2|sauerbraten.exe
+Red Eclipse, Tesseract|redeclipse.exe
+Urban Terror|quake3-urt.exe
+Warsow, Warfork|warsow.exe, warfork.exe
+Teeworlds, DDNet|teeworlds.exe, ddnet.exe
+Hedgewars, Worms|hedgewars.exe, wormsarmageddon.exe
+Warzone 2100|warzone2100.exe
+0 A.D.|pyrogenesis.exe
+MegaGlest, Glest|megaglest.exe
+Battle for Wesnoth|wesnoth.exe
+Freeciv|freeciv-gtk3.22.exe, freeciv-server.exe, freeciv-qt.exe
+FreeCol|freecol.exe
+OpenTTD|openttd.exe
+Unknown Horizons, Widelands|widelands.exe
+Endless Sky|endless-sky.exe
+FlightGear|fgfs.exe
+TORCS, Speed Dreams|wtorcs.exe, speed-dreams-2.exe
+SuperTux, SuperTuxKart|supertux2.exe, supertuxkart.exe
+Tux Racer, Extreme Tux Racer|tuxracer.exe, etr.exe
+Frozen Bubble, Pingus|frozen-bubble.exe, pingus.exe
+Armagetron|armagetronad.exe
+Minetest, Luanti|minetest.exe, luanti.exe
+Cube World, Veloren|veloren-voxygen.exe
+Angry Birds|angrybirds.exe, angrybirdsspace.exe
+Plants vs. Zombies|plantsvszombies.exe, popcapgame1.exe
+Bejeweled, Zuma Deluxe, Peggle|bejeweled3.exe, zuma.exe, peggle.exe
+Candy Crush|candycrushsaga.exe
+Farm Heroes, Bubble Witch|farmheroessaga.exe
+Solitaire, Spider Solitaire, FreeCell|solitaire.exe, sol.exe, spidersolitaire.exe, freecell.exe
+Minesweeper|minesweeper.exe, winmine.exe
+Mahjong, Mahjong Titans|mahjong.exe
+Chess Titans, Purble Place, Hearts|chess.exe, purbleplace.exe, hearts.exe
+Windows 7 Games, Microsoft Games|inkball.exe
+3D Pinball, Space Cadet|pinball.exe
+AisleRiot, KPatience|sol.exe
+PokerStars, 888poker, partypoker|pokerstars.exe, poker.exe
+WildTangent, Big Fish Games, GameHouse|wildtangent.exe, bfgclient.exe
+Unity Web Player|unitywebplayer.exe
+Overwolf, CurseForge|overwolf.exe, curseforge.exe
+Playnite|playnite.desktopapp.exe
+Medal.tv, Medal TV|medal.exe
+2048 Game|2048.exe
+Flappy Bird, Snake Game, Tetris|flappybird.exe, snake.exe, tetris.exe
+Desktop Goose, GooseDesktop|goosedesktop.exe
+[game emulator]
+RetroArch|retroarch.exe
+Dolphin Emulator|dolphin.exe
+PCSX2, PCSX-Reloaded, ePSXe|pcsx2.exe, pcsx2-qt.exe, epsxe.exe, duckstation-qt-x64-releaseltcg.exe
+RPCS3|rpcs3.exe
+PPSSPP|ppssppwindows.exe, ppssppwindows64.exe
+Cemu, yuzu, Ryujinx|cemu.exe, yuzu.exe, ryujinx.exe
+Citra, DeSmuME, melonDS|citra-qt.exe, desmume.exe, melonds.exe
+VisualBoyAdvance, mGBA|visualboyadvance.exe, visualboyadvance-m.exe, mgba.exe
+Snes9x, ZSNES, bsnes|snes9x.exe, snes9x-x64.exe, zsnesw.exe, bsnes.exe
+FCEUX, Nestopia, Mesen|fceux.exe, nestopia.exe, mesen.exe
+Project64, Mupen64|project64.exe, mupen64plus.exe
+MAME, FinalBurn|mame.exe, mame64.exe, fbneo.exe
+DOSBox, DOSBox-X|dosbox.exe, dosbox-x.exe
+ScummVM|scummvm.exe
+Xenia, xemu|xenia.exe, xemu.exe
+BlueStacks|hd-player.exe, bluestacks.exe
+NoxPlayer, LDPlayer, MEmu, GameLoop|nox.exe, dnplayer.exe, memu.exe, aow_exe.exe
+[cheat or macro tool]
+Cheat Engine|cheatengine-x86_64.exe, cheatengine-i386.exe, cheat engine.exe, cheatengine.exe
+ArtMoney|artmoney.exe
+WeMod, Plitch|wemod.exe
+Game Trainer|trainer.exe
+Speed Gear, SpeederXP|speedgear.exe
+AutoClicker, OP Auto Clicker, GS Auto Clicker|autoclicker.exe, opautoclicker.exe, gsautoclicker.exe
+AutoHotkey|autohotkey.exe, autohotkeyu64.exe, autohotkeyux.exe
+TinyTask, Pulover|tinytask.exe, macrocreator.exe
+Macro Recorder, Mouse Recorder|macrorecorder.exe
+Mouse Jiggler|mousejiggler.exe
+Process Hacker, System Informer|processhacker.exe, systeminformer.exe, kprocesshacker.sys
+PowerTool, PCHunter, GMER|powertool.exe, powertool64.exe, pchunter32.exe, pchunter64.exe, gmer.exe
+Defender Control, dControl|dcontrol.exe, defendercontrol.exe, dfcontrol.exe
+Extreme Injector, Xenos Injector|extreme injector v3.exe, xenos.exe, xenos64.exe
+[reverse engineering tool]
+IDA Free, IDA Pro, IDA Freeware|ida.exe, ida64.exe, idaq.exe, idaq64.exe
+Ghidra|ghidrarun.bat, ghidra.exe
+OllyDbg|ollydbg.exe
+x64dbg|x64dbg.exe, x32dbg.exe, x96dbg.exe
+Immunity Debugger|immunitydebugger.exe
+dnSpy, ILSpy, dotPeek|dnspy.exe, ilspy.exe, dotpeek64.exe
+Resource Hacker|resourcehacker.exe
+PE Explorer, CFF Explorer|pexplorer.exe, cff explorer.exe
+Cutter, radare2, Rizin|radare2.exe, rizin.exe
+API Monitor|apimonitor-x64.exe, apimonitor-x86.exe
+[hidden message tool]
+OpenStego|openstego.exe
+OpenPuff|openpuff.exe
+QuickStego, QuickCrypto|quickstego.exe
+Steghide|steghide.exe
+SilentEye|silenteye.exe
+S-Tools|s-tools.exe
+Xiao Steganography, Hide'N'Send|xiao.exe, hidensend.exe
+Camouflage Steganography|camouflage.exe
+DeepSound|deepsound.exe
+Our Secret, StegoStick|oursecret.exe
+[program that breaks copy protection]
+KMSpico|kmspico.exe, kmseldi.exe, autopico.exe
+KMSAuto, KMS Tools, KMS Activator|kmsauto.exe, kmsauto net.exe, kmsauto++.exe, kmsactivator.exe
+AutoKMS, Microsoft Toolkit|autokms.exe, microsoft toolkit.exe
+Windows Loader, RemoveWAT|windows loader.exe, removewat.exe
+Re-Loader Activator|re-loader.exe, reloader.exe
+HEU KMS|heu_kms_activator.exe
+Keygen|keygen.exe, crack.exe, patcher.exe
+SamFirm, Lucky Patcher|luckypatcher.exe
+Universal Adobe Patcher, AMTEmu|adobe.snr.patch.exe, amtemu.exe
+[coin miner]
+XMRig|xmrig.exe, xmrig-notls.exe, xmrig-cuda.exe
+NiceHash|nicehashminer.exe, nhm2.exe, nicehashquickminer.exe
+MinerGate|minergate.exe, minergate-cli.exe
+CGMiner, BFGMiner, SGMiner|cgminer.exe, bfgminer.exe, sgminer.exe
+CCMiner, CPUMiner, EWBF|ccminer.exe, cpuminer.exe, minerd.exe
+PhoenixMiner, GMiner, lolMiner|phoenixminer.exe, gminer.exe, lolminer.exe
+T-Rex Miner, NBMiner, TeamRedMiner|t-rex.exe, nbminer.exe, teamredminer.exe
+Claymore, Ethminer|ethdcrminer64.exe, ethminer.exe
+Cudo Miner, Kryptex, Honeyminer|cudominer.exe, kryptex.exe, honeyminer.exe
+Bitcoin Core, Electrum, Exodus Wallet|bitcoin-qt.exe, bitcoind.exe, electrum.exe, exodus.exe
+Monero GUI, Litecoin Core, Dogecoin Core|monero-wallet-gui.exe, monerod.exe, litecoin-qt.exe, dogecoin-qt.exe
+[chat program]
+Discord|discord.exe
+Telegram|telegram.exe
+WhatsApp|whatsapp.exe
+Signal Desktop, Signal Private|signal.exe
+Viber|viber.exe
+WeChat, LINE Desktop, QQ International|wechat.exe, line.exe
+ICQ|icq.exe
+AOL Instant Messenger|aim.exe
+Yahoo! Messenger, Yahoo Messenger|yahoomessenger.exe
+Windows Live Messenger, MSN Messenger|msnmsgr.exe
+Trillian|trillian.exe
+Pidgin|pidgin.exe
+mIRC|mirc.exe
+HexChat, XChat|hexchat.exe, xchat.exe
+Kik, Snapchat, ooVoo|oovoo.exe
+Element Desktop, Riot.im|element.exe
+TeamSpeak|ts3client_win64.exe, ts3client_win32.exe, ts3server.exe
+Mumble, Ventrilo|mumble.exe, murmur.exe, ventrilo.exe
+[streaming or media library]
+Kodi, XBMC|kodi.exe
+Plex|plex media server.exe, plex.exe
+Emby Server, Jellyfin|embyserver.exe, jellyfin.exe
+Spotify|spotify.exe
+iTunes|itunes.exe
+Deezer, TIDAL, Pandora Desktop|deezer.exe, tidal.exe
+4K Video Downloader, YTD Video Downloader|4kvideodownloader.exe, ytd.exe
+Freemake|freemakevd.exe
+aTube Catcher, ClipGrab|yct.exe, clipgrab.exe
+youtube-dl, yt-dlp|youtube-dl.exe, yt-dlp.exe
+Subsonic, Airsonic, Icecast|subsonic-service.exe, icecast.exe
+[junk or "tune-up" program]
+CCleaner|ccleaner.exe, ccleaner64.exe
+IObit, Advanced SystemCare, Driver Booster|asc.exe, driverbooster.exe, iobituninstaler.exe
+MyPC Backup|mypc backup.exe
+PC Optimizer, Optimizer Pro|optimizerpro.exe, optprostart.exe
+RegCure, Registry Mechanic, RegClean Pro|regcure.exe, regmech.exe, rcp.exe
+Registry Reviver, Driver Reviver, ParetoLogic|registryreviver.exe, driverreviver.exe
+Reimage, Restoro, Fortect|reimage.exe, restoro.exe, fortect.exe
+SpeedUpMyPC, Uniblue, DriverScanner|sump.exe, driverscanner.exe
+MacKeeper, MyCleanPC, FinallyFast|mycleanpc.exe
+SlimCleaner, SlimDrivers|slimcleaner.exe, slimdrivers.exe
+WinZip Driver Updater, WinZip System Utilities|winzipdriverupdater.exe
+WinThruster, DriverDoc, Solvusoft|winthruster.exe, driverdoc.exe
+DriverPack, DriverEasy, Driver Easy|driverpack.exe, drivereasy.exe
+Wise Registry Cleaner, Wise Care|wiseregcleaner.exe, wisecare365.exe
+Glary Utilities, Auslogics BoostSpeed|integrator.exe, boostspeed.exe
+TweakBit, Outbyte, PC HelpSoft|pcrepairkit.exe
+Segurazo, SAntivirus|santivirusservice.exe, segurazoservice.exe
+ByteFence, TotalAV, PC Matic|bytefence.exe, totalav.exe
+Antivirus 2009, XP Antivirus, WinFixer, SpySheriff|av2009.exe, winfixer.exe, spysheriff.exe
+SpyHunter, Spyware Doctor|spyhunter.exe, spyhunter5.exe
+Web Companion, Ad-Aware Web|webcompanion.exe
+[browser add-on that takes over searches]
+Ask Toolbar, Ask.com|asktoolbar.exe
+Babylon|babylon.exe
+BonziBUDDY, Bonzi Buddy|bonzibdy.exe, bonzibuddy.exe
+Conduit, Search Protect|cltmngsvc.exe, searchprotect.exe
+MyWebSearch, Mindspark, FunWebProducts|mwsoemon.exe
+WeatherBug, Gator, Claria|weatherbug.exe, gator.exe
+Hotbar, WhenU, Zango, 180Solutions|zango.exe
+CoolWebSearch, SafeSearch Toolbar|cws.exe
+Wajam, Superfish, Crossrider|wajam.exe
+RelevantKnowledge, OpinionSquare|rlvknlg.exe, rlservice.exe
+OpenCandy, InstallCore|opencandy.exe
+Yontoo, Delta Toolbar, SweetIM, Sweetpacks|sweetim.exe, yontoodesktop.exe
+Snap.do, Trovi, QVO6, Qone8|qone8.exe
+Wave Browser, OneLaunch, WebDiscover|wavebrowser.exe, onelaunch.exe, webdiscover.exe
+Shift Browser, Clear Browser, Chromnius|chromnius.exe
+Browser Assistant, Shopping Assistant|browserassistant.exe
+Coupon Printer, CouponBar, PriceGong|couponprinter.exe
+Yahoo Toolbar, Google Toolbar, Bing Bar, AVG Toolbar|yahootoolbar.exe
+McAfee WebAdvisor, McAfee Security Scan|mcuicnt.exe
+[outdated plug-in that is no longer fixed]
+Adobe Flash Player|flashplayerplugin.exe, flashutil_activex.exe
+Adobe Shockwave|swhelper.exe
+QuickTime|quicktimeplayer.exe
+Microsoft Silverlight|sllauncher.exe
+RealPlayer|realplay.exe
+Java Web Start, JavaFX 2|
+[server program that does not belong on a workstation]
+Tftpd32, Tftpd64, Tftpd-hpa|tftpd32.exe, tftpd64.exe, tftpd32_svc.exe
+OpenTFTPServer, SolarWinds TFTP|opentftpserversp.exe, opentftpservermt.exe, solarwinds tftp server.exe
+WinAgents TFTP, WhatsUp TFTP, haneWIN|tftpserver.exe
+FileZilla Server|filezilla server.exe, filezilla-server.exe
+Xlight FTP, Cerberus FTP, CrushFTP|xlight.exe, cerberusgui.exe, crushftp.exe
+Serv-U, WS_FTP Server, Titan FTP|serv-u.exe
+Wing FTP, Core FTP Server, Home Ftp Server|wftpserver.exe, coresrvr.exe, homeftpserver.exe
+War FTP, GuildFTPd, BulletProof FTP Server|war-ftpd.exe, guildftpd.exe
+freeSSHd, Bitvise SSH Server, KpyM Telnet|freesshdservice.exe, bvsshserver.exe, kts.exe
+Goodtech Telnet, Pragma Fortress|gsshd.exe
+HTTP File Server, Rejetto|hfs.exe
+Mongoose Web, Savant, Abyss Web Server, TinyWeb|mongoose.exe, savant.exe, abyssws.exe, tinyweb.exe
+MiniShare, BadBlue, Easy File Sharing|minishare.exe, badblue.exe, fsws.exe
+SLmail, ArGoSoft, Mercury Mail, Mercury/32|slmail.exe, argosoft.exe, mercury.exe
+Icecast2, SHOUTcast|sc_serv.exe
+Freefloat FTP, PCMan, Vulnserver|ftpserver.exe.freefloat, pcmanftpd2.exe, vulnserver.exe
+'@
+
+function Get-CpxCatalog([string[]]$Keep = @()) {
+    # Reads the table above. A line that matches something the README wants to keep is left out as a whole.
+    if ($null -eq $script:CpxCatalogRows) {
+        $kind = ''
+        $script:CpxCatalogRows = @(foreach ($l in ($script:CpxCatalogText -split '\r?\n')) {
+            if ($l -match '^\[(.+)\]$') { $kind = $Matches[1]; continue }
+            if (-not $l.Trim()) { continue }
+            # The * only splits names that antivirus programs react to
+            $n, $x = $l.Replace('*', '') -split '\|', 2
+            [pscustomobject]@{ Kind = $kind; Names = @($n -split ',\s*' | ForEach-Object { $_.Trim() } | Where-Object { $_ }); Files = @("$x" -split ',\s*' | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ -match '\.(exe|dll|sys|bat)$' }) }
+        })
+    }
+    $kp = @($Keep | ForEach-Object { "$_".Trim() } | Where-Object { $_.Length -ge 3 })
+    $ck = ($kp -join '|') + '|'
+    if (-not $script:CpxCatalogCache) { $script:CpxCatalogCache = @{} }
+    if ($script:CpxCatalogCache.ContainsKey($ck)) { return $script:CpxCatalogCache[$ck] }
+    $script:CpxCatalogCache[$ck] = @(foreach ($r in $script:CpxCatalogRows) {
+        $hit = $false
+        foreach ($k in $kp) {
+            foreach ($t in $r.Names) {
+                # "Chrome" in the README keeps Google Chrome, not the password stealer ChromePass or Chrome Remote Desktop
+                if ($t -eq $k -or ($k -notmatch '(?i)^(google |mozilla )?(chrome|firefox|java|windows|microsoft|browser|server|ftp|ssh|vpn|games?)$' -and $t -match ("(?i)(?<![a-z0-9])" + [regex]::Escape($k) + "(?![a-z0-9])")) -or $k -match ("(?i)(?<![a-z0-9])" + [regex]::Escape($t) + "(?![a-z0-9])")) { $hit = $true }
+            }
+        }
+        if (-not $hit) { $r }
+    })
+    return $script:CpxCatalogCache[$ck]
+}
+
+function Get-CpxCatalogFiles([string[]]$Keep = @()) {
+    # program file -> what it is, for the sweep over the disk
+    $h = @{}
+    # Names that ordinary programs use too: the uninstaller handles those products
+    $shared = @('dolphin.exe', 'origin.exe', 'vega.exe', 'cv.exe', 'impact.exe', 'canvas.exe', 'retina.exe', 'client32.exe', 'signal.exe', 'line.exe', 'element.exe', 'mercury.exe', 'outline.exe', 'integrator.exe', 'cod.exe', 'aces.exe', 'nox.exe', 'exodus.exe', 'itch.exe', 'snake.exe', 'poker.exe', 'patcher.exe', 'medal.exe', 'asc.exe', 'watson.exe', 'hollow.exe', 'tftpserver.exe', 'ipscanner.exe', 'beef.exe', 'demon.x64.exe', 'mpk.exe', 'spm.exe', 'jumpstart.exe', 'zap.exe', 'fdm.exe', 'kts.exe', 'rcp.exe', 'plex.exe', 'chess.exe', 'hearts.exe', 'quasar.exe', 'orcus.exe', 'covenant.exe', 'sss.exe')
+    foreach ($r in @(Get-CpxCatalog $Keep)) { foreach ($f in $r.Files) { if ($f -notin $shared) { $h[$f] = "$($r.Kind): $($r.Names[0])" } } }
+    return $h
+}
+
+function Get-CpxCatalogNames([string[]]$Keep = @()) { return @(Get-CpxCatalog $Keep | ForEach-Object { $_.Names } | Sort-Object -Unique) }
+
+function Test-CpxNameList([string]$Text, [string[]]$List, [string]$Tag) {
+    # Whole words only, so that "Abel" does not find "Label". One combined pattern per list: hundreds of single ones are slow.
+    if (-not $script:CpxNameRx) { $script:CpxNameRx = @{} }
+    if (-not $script:CpxNameRx.ContainsKey($Tag)) {
+        $l = @($List | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | ForEach-Object { [regex]::Escape($_) })
+        $script:CpxNameRx[$Tag] = if ($l.Count) { New-Object regex (('(?<![a-z0-9])(' + ($l -join '|') + ')(?![a-z0-9])'), [Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant') } else { $null }
+    }
+    return ($null -ne $script:CpxNameRx[$Tag] -and $script:CpxNameRx[$Tag].IsMatch($Text))
+}
+
 function Remove-ProhibitedSoftware {
     param(
         [string[]]$ExtraList = @(),
@@ -373,7 +1058,7 @@ function Remove-ProhibitedSoftware {
         'Tor Browser', 'Psiphon', 'Ultrasurf', 'Hotspot Shield', 'Freegate',
         'Kodi', 'Plex', 'Spotify', 'iTunes', 'Steam', 'Epic Games', 'Battle.net', 'Minecraft', 'Roblox'
     )
-    $prohibited = @($baseProhibited + $ExtraList | Select-Object -Unique | Where-Object { $_ })
+    $prohibited = @($baseProhibited + (Get-CpxCatalogNames $KeepList) + $ExtraList | Select-Object -Unique | Where-Object { $_ })
     $uninstKeys = @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
         'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -517,6 +1202,10 @@ function Remove-ProhibitedSoftware {
 
 if (-not $AuditOnly -and -not $SelfTest -and -not (Test-Path "C:\CP-Notes")) {
     New-Item -Path "C:\CP-Notes" -ItemType Directory -Force -ErrorAction SilentlyContinue | Out-Null
+}
+if (-not $AuditOnly -and -not $SelfTest) {
+    # Files in this folder are run by administrators and by Windows itself, so no other user may change them.
+    & icacls.exe 'C:\CP-Notes' /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "*$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value):(OI)(CI)RX" /Q 2>$null | Out-Null
 }
 if (-not $AuditOnly -and -not $SelfTest) {
     try {
@@ -1247,6 +1936,615 @@ if ($AuditOnly) {
 }
 
 # ---------------------------------------------------------------------
+# FORENSICS HELPER (read-only): collects what the forensics questions usually ask for, before anything is changed,
+# and puts the likely answers next to each question in C:\CP-Notes\Forensics\ANSWER-HINTS.txt
+# ---------------------------------------------------------------------
+$FxCode = {
+$script:FxDir = 'C:\CP-Notes\Forensics'
+$script:FxData = [ordered]@{}
+$script:FxFiles = @()
+$script:FxSeconds = 150
+$script:FxWords = '(?i)\b(the|and|you|are|for|that|this|with|have|from|your|not|was|password|passphrase|secret|flag|answer|key|hello|file|user|admin|attack|meet|code|hidden|message|is|of|to|in|it|at)\b'
+
+# What a question is about -> which collections answer it
+$script:FxTopics = @(
+    @('mp3|mp4|music|media|video|audio|picture|image|\.(wav|avi|mkv|jpe?g|png|flac)', 'media,images'),
+    @('hash|md5|sha-?1|sha-?256|checksum|digest', 'hashes,named-files'),
+    @('decod|decrypt|cipher|encod|base64|hex|binary|caesar|rot|morse|encrypt', 'decoded'),
+    @('stego|steg|hidden (in|inside|message)|embedded|image contains', 'images,streams,decoded'),
+    @('alternate|data stream|\bads\b|:\w+\$DATA', 'streams'),
+    @('hidden (file|folder|director)|attrib', 'hidden-files'),
+    @('listen|port|backdoor|netcat|reverse shell|connection|remote server|c2|command and control', 'network,programs-running,start-up'),
+    @('process|running|executable|pid', 'programs-running'),
+    @('schedul|task', 'tasks'),
+    @('start-?up|autorun|persist|boot|log ?on|registry|run key', 'start-up,tasks,services'),
+    @('service', 'services,events-services'),
+    @('user|account|administrator|member|group|\bsid\b|\brid\b|unauthori[sz]ed|password', 'accounts,events-accounts'),
+    @('who created|when was|created (on|at|by)|added|creator|owner|owned', 'events-accounts,named-files,accounts'),
+    @('log|event|failed|logon|login|brute|attempt|attacker|ip address', 'events-logons,events-accounts,network,web-logs'),
+    @('clear(ed)?.*log|log.*clear|audit log', 'events-system'),
+    @('install|software|program|version|application|publisher', 'software,events-services'),
+    @('usb|flash drive|removable|thumb', 'usb'),
+    @('delet|recycle|trash|removed file', 'recycle-bin,events-accounts'),
+    @('download|browser|history|website|url|visited|bookmark|search', 'browsers,downloads'),
+    @('recent|opened|executed|last (run|used)|prefetch', 'recent'),
+    @('powershell|command|typed|script|history', 'commands,events-powershell'),
+    @('share|smb|network folder', 'shares'),
+    @('hosts file|dns|domain name|resolve|record|zone', 'names,dns-server'),
+    @('ip|mac address|gateway|subnet|interface|adapter', 'system'),
+    @('operating system|os version|build|hostname|computer name|time ?zone|install(ed)? date|serial', 'system'),
+    @('exif|metadata|author|gps|location|camera|coordinates', 'metadata'),
+    @('credit card|social security|ssn|\bpii\b|personal|phone number|confidential|sensitive', 'personal-data'),
+    @('credential|passwords? (file|list|stored)|plain ?text|cleartext', 'secrets'),
+    @('malware|virus|trojan|quarantin|defender|threat|detected', 'defender,programs-running,start-up'),
+    @('iis|website|web server|apache|php|web ?shell|ftp', 'web,web-logs'),
+    @('domain|forest|active directory|\bou\b|gpo|group policy|\bdc\b|trust|fsmo|kerberos|spn', 'directory,directory-policy'),
+    @('email|e-mail|mail|outlook|phish|attachment', 'mail'),
+    @('firewall|rule|blocked|allowed', 'firewall'),
+    @('driver|kernel|rootkit', 'drivers'),
+    @('zip|archive|compressed|rar|7z', 'archives'),
+    @('extension|wrong type|file type|signature|magic', 'wrong-type')
+)
+
+function Add-FxStep([string]$Name, [string]$Title, [scriptblock]$Code) {
+    # Runs one collection. A slow or failed one never stops the others.
+    if ($script:FxClock.Elapsed.TotalSeconds -gt $script:FxSeconds) { $script:FxSkipped += $Name; return }
+    $lines = @()
+    try { $lines = @(& $Code | Where-Object { $null -ne $_ } | ForEach-Object { "$_" }) } catch { $lines = @("(could not be read completely: $($_.Exception.Message))") }
+    $script:FxData[$Name] = $lines
+    $body = @("$Title", ('-' * $Title.Length)) + $(if ($lines.Count) { $lines } else { '(nothing found)' })
+    try { Set-Content -LiteralPath (Join-Path $script:FxDir "$Name.txt") -Value $body -Encoding UTF8 -ErrorAction Stop } catch {}
+}
+
+function Get-FxOwner([string]$Path) { try { return "$((Get-Acl -LiteralPath $Path -ErrorAction Stop).Owner)" } catch { return '?' } }
+function Get-FxTime($When) { if ($When) { return ([datetime]$When).ToString('yyyy-MM-dd HH:mm:ss') } else { return '-' } }
+function Get-FxFileLine($File) { return "$($File.FullName)  | owner $(Get-FxOwner $File.FullName) | $($File.Length) bytes | created $(Get-FxTime $File.CreationTime) | changed $(Get-FxTime $File.LastWriteTime)" }
+
+function Get-FxFileList {
+    # Files outside Windows and Program Files. Links are not followed, so no folder is read twice.
+    $drive = "$env:SystemDrive\"
+    $skipTop = @('Windows', 'Program Files', 'Program Files (x86)', 'ProgramData', '$Recycle.Bin', 'System Volume Information', 'Recovery', 'PerfLogs', 'CP-Notes', 'Config.Msi', '$WinREAgent', 'Documents and Settings')
+    $skipDeep = '(?i)\\AppData\\Local\\(Packages|Microsoft\\(Windows|WindowsApps|Edge|OneDrive)|Google\\Chrome\\User Data|Mozilla|Temp\\cpx)(\\|$)|\\node_modules(\\|$)'
+    $todo = New-Object System.Collections.Generic.Stack[string]
+    foreach ($d in @(Get-ChildItem -LiteralPath $drive -Directory -Force -ErrorAction SilentlyContinue)) { if ($d.Name -notin $skipTop) { $todo.Push($d.FullName) } }
+    $wt = "$env:SystemRoot\Temp"; if (Test-Path -LiteralPath $wt) { $todo.Push($wt) }
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($f in @(Get-ChildItem -LiteralPath $drive -File -Force -ErrorAction SilentlyContinue)) { if ($f.Name -notmatch '(?i)^(pagefile|swapfile|hiberfil)\.sys$') { $found.Add($f) } }
+    while ($todo.Count -gt 0 -and $found.Count -lt 60000 -and $script:FxClock.Elapsed.TotalSeconds -lt 60) {
+        $dir = $todo.Pop()
+        foreach ($i in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+            if (-not $i.PSIsContainer) { $found.Add($i); continue }
+            if (($i.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $i.FullName -match $skipDeep) { continue }
+            $todo.Push($i.FullName)
+        }
+    }
+    return $found.ToArray()
+}
+
+function Get-FxBytes([string]$Path, [int]$Max = 20MB) {
+    # Reads a file that another program may hold open.
+    $s = $null
+    try {
+        $s = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]'ReadWrite, Delete'))
+        $n = [int][Math]::Min($s.Length, $Max); $b = New-Object byte[] $n; $at = 0
+        while ($at -lt $n) { $r = $s.Read($b, $at, $n - $at); if ($r -le 0) { break }; $at += $r }
+        return , $b
+    } catch { return , (New-Object byte[] 0) } finally { if ($s) { $s.Dispose() } }
+}
+
+# ---- decoding ----
+function Test-FxReadable([string]$Text) {
+    if ($Text.Length -lt 4 -or $Text -match '[^\x09\x0a\x0d\x20-\x7e]') { return $false }
+    return ([regex]::Matches($Text, '[A-Za-z0-9 ]').Count / $Text.Length) -ge 0.75
+}
+function Get-FxScore([string]$Text) { return [regex]::Matches($Text, $script:FxWords).Count }
+
+function ConvertFrom-FxShift([string]$Text, [int]$Shift) {
+    $sb = New-Object Text.StringBuilder
+    foreach ($ch in $Text.ToCharArray()) {
+        $c = [int]$ch
+        if ($c -ge 65 -and $c -le 90) { $c = 65 + (($c - 65 + $Shift) % 26) } elseif ($c -ge 97 -and $c -le 122) { $c = 97 + (($c - 97 + $Shift) % 26) }
+        [void]$sb.Append([char]$c)
+    }
+    return $sb.ToString()
+}
+function ConvertFrom-FxAtbash([string]$Text) {
+    return -join ($Text.ToCharArray() | ForEach-Object { $c = [int]$_; if ($c -ge 65 -and $c -le 90) { [char](155 - $c) } elseif ($c -ge 97 -and $c -le 122) { [char](219 - $c) } else { $_ } })
+}
+function ConvertFrom-FxBase32([string]$Text) {
+    $map = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; $bits = 0; $value = 0; $out = New-Object System.Collections.Generic.List[byte]
+    foreach ($ch in $Text.TrimEnd('=').ToUpper().ToCharArray()) {
+        $v = $map.IndexOf($ch); if ($v -lt 0) { return '' }
+        $value = (($value -shl 5) -bor $v) -band 0xFFFF; $bits += 5
+        if ($bits -ge 8) { $bits -= 8; $out.Add([byte](($value -shr $bits) -band 0xFF)) }
+    }
+    return [Text.Encoding]::ASCII.GetString($out.ToArray())
+}
+$script:FxMorse = @{ '.-' = 'A'; '-...' = 'B'; '-.-.' = 'C'; '-..' = 'D'; '.' = 'E'; '..-.' = 'F'; '--.' = 'G'; '....' = 'H'; '..' = 'I'; '.---' = 'J'; '-.-' = 'K'; '.-..' = 'L'; '--' = 'M'; '-.' = 'N'; '---' = 'O'; '.--.' = 'P'; '--.-' = 'Q'; '.-.' = 'R'; '...' = 'S'; '-' = 'T'; '..-' = 'U'; '...-' = 'V'; '.--' = 'W'; '-..-' = 'X'; '-.--' = 'Y'; '--..' = 'Z'; '-----' = '0'; '.----' = '1'; '..---' = '2'; '...--' = '3'; '....-' = '4'; '.....' = '5'; '-....' = '6'; '--...' = '7'; '---..' = '8'; '----.' = '9' }
+
+function ConvertFrom-FxText([string]$Text, [int]$Depth = 0) {
+    # Every readable meaning of one piece of text, as "method: result". Text that is encoded several times is followed.
+    $Text = $Text.Trim(); $hits = [ordered]@{}
+    if ($Text.Length -lt 6 -or $Depth -gt 4) { return }
+    $flat = $Text -replace '\s', ''
+    if ($flat -match '^[A-Za-z0-9+/_-]{8,}={0,2}$' -and $flat -match '[A-Z]' -and $flat -match '[a-z]') {
+        try {
+            $p = $flat.Replace('-', '+').Replace('_', '/').TrimEnd('='); $p += '=' * ((4 - $p.Length % 4) % 4)
+            $raw = [Convert]::FromBase64String($p)
+            if ($raw.Length -gt 2 -and $raw[0] -eq 0x1F -and $raw[1] -eq 0x8B) {
+                $gz = New-Object IO.Compression.GzipStream((New-Object IO.MemoryStream(, $raw)), [IO.Compression.CompressionMode]::Decompress)
+                $hits['base64+gzip'] = (New-Object IO.StreamReader($gz)).ReadToEnd()
+            } else {
+                $hits['base64'] = [Text.Encoding]::UTF8.GetString($raw)
+                if ($raw.Length % 2 -eq 0) { $hits['base64 (UTF-16)'] = [Text.Encoding]::Unicode.GetString($raw) }
+            }
+        } catch {}
+    }
+    if ($flat -match '^[A-Z2-7]{8,}={0,6}$') { $hits['base32'] = ConvertFrom-FxBase32 $flat }
+    $hex = $flat -replace '(?i)0x|\\x|[:,;-]', ''
+    if ($hex -match '^[0-9A-Fa-f]{8,}$' -and $hex.Length % 2 -eq 0 -and $hex -notmatch '^[01]+$') {
+        $hits['hex'] = -join (0..($hex.Length / 2 - 1) | ForEach-Object { [char][Convert]::ToInt32($hex.Substring($_ * 2, 2), 16) })
+    }
+    if ($flat -match '^[01]{16,}$') {
+        foreach ($w in 8, 7) { if ($flat.Length % $w -eq 0) { $hits["binary ($w bit)"] = -join (0..($flat.Length / $w - 1) | ForEach-Object { [char][Convert]::ToInt32($flat.Substring($_ * $w, $w), 2) }) } }
+    }
+    $num = @($Text -split '[\s,;-]+' | Where-Object { $_ })
+    if ($num.Count -ge 4 -and @($num | Where-Object { $_ -notmatch '^\d{2,3}$' }).Count -eq 0) {
+        if (@($num | Where-Object { [int]$_ -lt 9 -or [int]$_ -gt 126 }).Count -eq 0) { $hits['decimal'] = -join ($num | ForEach-Object { [char][int]$_ }) }
+        if (@($num | Where-Object { $_ -match '[89]' -or [Convert]::ToInt32(($_ -replace '[89]', '0'), 8) -gt 126 }).Count -eq 0) { $hits['octal'] = -join ($num | ForEach-Object { [char][Convert]::ToInt32($_, 8) }) }
+        if (@($num | Where-Object { [int]$_ -lt 1 -or [int]$_ -gt 26 }).Count -eq 0) { $hits['letter numbers (A=1)'] = -join ($num | ForEach-Object { [char](64 + [int]$_) }) }
+    }
+    if ($Text -match '^[.\-/| ]{7,}$' -and $Text -match ' ') {
+        $hits['morse'] = -join ($Text -split '\s*[/|]\s*|\s{3,}' | ForEach-Object { (-join ($_ -split '\s+' | Where-Object { $_ } | ForEach-Object { if ($script:FxMorse.ContainsKey($_)) { $script:FxMorse[$_] } else { '?' } })) + ' ' })
+    }
+    if ($Text -match '%[0-9A-Fa-f]{2}') { $hits['URL'] = [Uri]::UnescapeDataString($Text) }
+    if ($Text -match '&(#\d+|#x[0-9A-Fa-f]+|lt|gt|amp|quot);') { $hits['HTML'] = [Net.WebUtility]::HtmlDecode($Text) }
+    if ($Text -match '[A-Za-z]{3}') {
+        # Letter ciphers: keep the best one, and only if it reads clearly more like English than the text itself
+        $own = Get-FxScore $Text; $best = $null; $top = [Math]::Max($own, 0)
+        $tries = @(1..25 | ForEach-Object { , @("shift by $(26 - $_) (Caesar$(if ($_ -eq 13) { ', ROT13' }))", (ConvertFrom-FxShift $Text $_)) })
+        $tries += , @('Atbash', (ConvertFrom-FxAtbash $Text)); $rev = $Text.ToCharArray(); [array]::Reverse($rev); $tries += , @('backwards', (-join $rev))
+        foreach ($t in $tries) { $sc = Get-FxScore $t[1]; if ($sc -gt $top) { $top = $sc; $best = $t } }
+        if ($best -and ($top -ge 2 -or ($own -eq 0 -and $Text.Length -lt 25))) { $hits[$best[0]] = $best[1] }
+    }
+    foreach ($m in $hits.Keys) {
+        $res = "$($hits[$m])".Trim([char]0, ' ', "`r", "`n")
+        if ($res -eq $Text -or -not (Test-FxReadable $res)) { continue }
+        "${m}: $res"
+        if ($m -notmatch 'shift|Atbash|backwards') { foreach ($more in @(ConvertFrom-FxText $res ($Depth + 1))) { "$m -> $more" } }
+    }
+}
+
+function Get-FxCodes([string]$Text) {
+    # Pieces of a text that look encoded, and whole lines for the letter ciphers.
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($rx in '(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{12,}={0,2}(?![A-Za-z0-9+/=])', '(?<![0-9A-Fa-f])(?:(?:0x|\\x)?[0-9A-Fa-f]{2}[ :,]?){6,}', '(?<!\d)(?:[01]{7,8}\s?){3,}', '(?<!\d)(?:\d{2,3}[ ,;-]){4,}\d{2,3}', '(?<=^|\s)[.\-]{1,6}(?:[ /|]+[.\-]{1,6}){3,}', '\S*(?:%[0-9A-Fa-f]{2}\S*){2,}') {
+        foreach ($m in [regex]::Matches($Text, $rx, 'Multiline')) { if (-not $out.Contains($m.Value.Trim())) { $out.Add($m.Value.Trim()) } }
+    }
+    foreach ($m in [regex]::Matches($Text, '["''\u201c]([^"''\u201c\u201d\r\n]{6,200})["''\u201d]')) { if (-not $out.Contains($m.Groups[1].Value)) { $out.Add($m.Groups[1].Value) } }
+    foreach ($l in ($Text -split '\r?\n')) { $l = $l.Trim(); if ($l.Length -ge 6 -and $l.Length -le 400 -and (Get-FxScore $l) -eq 0 -and $l -match '[A-Za-z]{3}' -and -not $out.Contains($l)) { $out.Add($l) } }
+    return $out.ToArray()
+}
+
+# ---- event log ----
+function Get-FxEvents([string]$Log, [int[]]$Ids, [int]$Max = 60) {
+    # Newest first; the named fields of an event as a table.
+    foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = $Log; Id = $Ids } -MaxEvents $Max -ErrorAction SilentlyContinue)) {
+        $h = @{}
+        try { foreach ($d in @(([xml]$e.ToXml()).Event.EventData.Data)) { if ($d.Name) { $h["$($d.Name)"] = "$($d.'#text')" } } } catch {}
+        [pscustomobject]@{ Time = Get-FxTime $e.TimeCreated; Id = $e.Id; D = $h; Text = "$($e.Message)" }
+    }
+}
+
+function Get-FxImageNote($File) {
+    # Data behind the end of a picture, or an archive inside it.
+    $b = Get-FxBytes $File.FullName; if ($b.Length -lt 32) { return }
+    $s = [Text.Encoding]::GetEncoding(28591).GetString($b); $end = -1; $o = [StringComparison]::Ordinal
+    switch -regex ($File.Extension) {
+        '(?i)jpe?g$' { $end = $s.LastIndexOf([string][char]0xFF + [char]0xD9, $o); if ($end -ge 0) { $end += 2 } }
+        '(?i)png$' { $end = $s.IndexOf('IEND', $o); if ($end -ge 0) { $end += 8 } }
+        '(?i)gif$' { $end = $s.LastIndexOf([string][char]0x00 + ';', $o); if ($end -ge 0) { $end += 2 } }
+        '(?i)bmp$' { $end = [BitConverter]::ToInt32($b, 2) }
+    }
+    if ($end -gt 0 -and $b.Length - $end -gt 8) {
+        $tail = $s.Substring($end, [Math]::Min(160, $b.Length - $end)) -replace '[^\x20-\x7e]', '.'
+        "$($b.Length - $end) extra bytes after the end of the picture: $tail"
+    }
+    foreach ($sig in @(@("PK$([char]3)$([char]4)", 'a ZIP archive'), @('Rar!', 'a RAR archive'), @("7z$([char]0xBC)$([char]0xAF)", 'a 7-Zip archive'), @('%PDF-', 'a PDF'))) {
+        $at = $s.IndexOf($sig[0], 16, $o); if ($at -gt 0) { "$($sig[1]) starts at byte $at (copy the file, rename it, open it)" }
+    }
+}
+
+function Get-FxTypeNote($File) {
+    # The first bytes say what a file really is.
+    $b = Get-FxBytes $File.FullName 16; if ($b.Length -lt 8) { return }
+    $h = ([BitConverter]::ToString($b)) -replace '-', ''; $ext = $File.Extension.TrimStart('.').ToLower(); $real = ''
+    foreach ($r in @(@('FFD8FF', 'jpg jpeg jpe jfif', 'JPEG picture'), @('89504E47', 'png', 'PNG picture'), @('47494638', 'gif', 'GIF picture'), @('25504446', 'pdf ai', 'PDF'), @('504B0304', 'zip docx xlsx pptx docm xlsm pptm jar apk odt ods odp epub xpi nupkg appx msix vsix crx kmz dotx xltx potx thmx', 'ZIP archive'), @('52617221', 'rar', 'RAR archive'), @('377ABCAF', '7z', '7-Zip archive'), @('4D5A', 'exe dll sys scr ocx cpl com efi msu mui ax drv node pyd', 'Windows program'), @('7F454C46', 'so elf o', 'Linux program'), @('494433', 'mp3', 'MP3 music'), @('4F676753', 'ogg oga ogv opus', 'OGG media'), @('664C6143', 'flac', 'FLAC music'), @('1F8B08', 'gz tgz gzip svgz', 'GZIP archive'), @('D0CF11E0', 'doc xls ppt msi msg db vsd pub suo msp', 'old Office file or installer'), @('53514C69', 'sqlite sqlite3 db db3 vscdb', 'SQLite database'), @('0A0D0D0A', 'pcapng', 'network capture'), @('D4C3B2A1', 'pcap cap', 'network capture'))) {
+        if ($h.StartsWith($r[0])) { if ($ext -notin ($r[1] -split ' ')) { $real = $r[2] }; break }
+    }
+    if ($real) { "$($File.FullName) is really a $real" }
+}
+
+function Get-FxMeta($File) {
+    # Author and dates in Office files, camera and place in photos.
+    if ($File.Extension -match '(?i)\.(docx|xlsx|pptx|docm|xlsm)$') {
+        $z = $null
+        try {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+            $z = [IO.Compression.ZipFile]::OpenRead($File.FullName)
+            $en = $z.GetEntry('docProps/core.xml'); if (-not $en) { return }
+            $rd = New-Object IO.StreamReader($en.Open()); $x = $rd.ReadToEnd(); $rd.Dispose()
+            $v = foreach ($n in 'creator', 'lastModifiedBy', 'created', 'modified', 'title', 'subject', 'description', 'keywords') { if ($x -match "<(?:\w+:)?$n[^>]*>([^<]+)<") { "$n=$($Matches[1])" } }
+            if ($v) { "$($File.FullName): $($v -join ' | ')" }
+        } catch {} finally { if ($z) { $z.Dispose() } }
+        return
+    }
+    $img = $null; $ms = $null
+    try {
+        Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+        $ms = New-Object IO.MemoryStream(, (Get-FxBytes $File.FullName)); $img = [Drawing.Image]::FromStream($ms, $false, $false); $v = @()
+        foreach ($r in @(@(0x010E, 'description'), @(0x010F, 'camera maker'), @(0x0110, 'camera'), @(0x0131, 'program'), @(0x013B, 'artist'), @(0x8298, 'copyright'), @(0x9003, 'taken'), @(0x9286, 'comment'), @(0x9C9C, 'comment'), @(0x9C9D, 'author'), @(0x9C9B, 'title'))) {
+            if ($img.PropertyIdList -contains $r[0]) { $tx = ([Text.Encoding]::ASCII.GetString($img.GetPropertyItem($r[0]).Value) -replace '[^\x20-\x7e]', '').Trim(); if ($tx) { $v += "$($r[1])=$tx" } }
+        }
+        if ($img.PropertyIdList -contains 2 -and $img.PropertyIdList -contains 4) {
+            $deg = { param($id) $p = $img.GetPropertyItem($id).Value; $sum = 0.0; foreach ($i in 0..2) { $sum += ([BitConverter]::ToUInt32($p, $i * 8) / [Math]::Max(1, [BitConverter]::ToUInt32($p, $i * 8 + 4))) / [Math]::Pow(60, $i) }; [Math]::Round($sum, 6) }
+            $la = & $deg 2; $lo = & $deg 4
+            if ([char]$img.GetPropertyItem(1).Value[0] -eq 'S') { $la = -$la }; if ([char]$img.GetPropertyItem(3).Value[0] -eq 'W') { $lo = -$lo }
+            $v += "GPS=$la, $lo"
+        }
+        if ($v) { "$($File.FullName): $($v -join ' | ')" }
+    } catch {} finally { if ($img) { $img.Dispose() }; if ($ms) { $ms.Dispose() } }
+}
+
+function Get-FxQuestions {
+    $u = "$env:SystemDrive\Users"; $list = @()
+    foreach ($p in @(Get-ChildItem -LiteralPath $u -Directory -Force -ErrorAction SilentlyContinue)) {
+        foreach ($d in 'Desktop', 'OneDrive\Desktop') { $list += @(Get-ChildItem -LiteralPath (Join-Path $p.FullName $d) -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)forensic|question' -and $_.Extension -match '(?i)^\.(txt|rtf|md|html?|)$' }) }
+    }
+    foreach ($f in @($list | Sort-Object Name -Unique)) {
+        $t = [IO.File]::ReadAllText($f.FullName)
+        if ($f.Extension -eq '.rtf') { $t = $t -replace '\\par[d]?', "`n" -replace '\\''[0-9a-f]{2}|\\[a-z]+-?\d* ?|[{}]', '' }
+        [pscustomobject]@{ Name = $f.Name; Path = $f.FullName; Text = $t }
+    }
+}
+
+function Invoke-FxCollect {
+    $media = '(?i)\.(mp3|mp4|m4a|m4v|wav|wma|wmv|flac|ogg|aac|avi|mkv|mov|mpe?g|webm|flv|3gp|mid|torrent)$'
+    $pics = '(?i)\.(jpe?g|png|gif|bmp)$'
+    $userFiles = @($script:FxFiles | Where-Object { $_.FullName -notmatch '(?i)\\AppData\\' })
+    $uninstall = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*')
+
+    Add-FxStep 'system' 'This computer' {
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+        "Computer name: $env:COMPUTERNAME   Domain or workgroup: $($cs.Domain)   Part of a domain: $($cs.PartOfDomain)"
+        "Windows: $($os.Caption) version $($os.Version) build $($os.BuildNumber) $($os.OSArchitecture)"
+        "Windows installed: $(Get-FxTime $os.InstallDate)   Last start: $(Get-FxTime $os.LastBootUpTime)   Registered to: $($os.RegisteredUser)"
+        "Time zone: $([TimeZoneInfo]::Local.Id) (UTC $([TimeZoneInfo]::Local.BaseUtcOffset))"
+        "Maker and model: $($cs.Manufacturer) $($cs.Model)   BIOS serial: $((Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue).SerialNumber)"
+        foreach ($a in @(Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=True' -ErrorAction SilentlyContinue)) {
+            "Network card: $($a.Description)   MAC $($a.MACAddress)   IP $($a.IPAddress -join ', ')   mask $($a.IPSubnet -join ', ')   gateway $($a.DefaultIPGateway -join ', ')   DNS $($a.DNSServerSearchOrder -join ', ')   DHCP $($a.DHCPEnabled) $($a.DHCPServer)"
+        }
+        foreach ($v in @(Get-CimInstance Win32_LogicalDisk -ErrorAction SilentlyContinue)) { "Drive $($v.DeviceID) $($v.VolumeName) $($v.FileSystem) serial $($v.VolumeSerialNumber) free $([Math]::Round($v.FreeSpace / 1GB, 1)) GB" }
+    }
+    Add-FxStep 'accounts' 'Accounts and groups (RID = last part of the SID)' {
+        $admins = @(try { Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | ForEach-Object { ("$($_.Name)" -split '\\')[-1] } } catch { @() })
+        foreach ($a in @(Get-LocalUser -ErrorAction SilentlyContinue)) { "$($a.Name) | SID $($a.SID) | enabled $($a.Enabled) | administrator $($a.Name -in $admins) | last logon $(Get-FxTime $a.LastLogon) | password set $(Get-FxTime $a.PasswordLastSet) | password needed $($a.PasswordRequired) | full name '$($a.FullName)' | comment '$($a.Description)'" }
+        foreach ($g in @(Get-LocalGroup -ErrorAction SilentlyContinue)) { $m = @(try { Get-LocalGroupMember -Group $g.Name -ErrorAction Stop | ForEach-Object { "$($_.Name)" } } catch { '(could not be read)' }); if ($m.Count) { "Group $($g.Name) ($($g.SID)): $($m -join ', ')" } }
+        foreach ($k in @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction SilentlyContinue)) { $pp = "$((Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue).ProfileImagePath)"; "Profile $pp belongs to $($k.PSChildName)$(if ($pp -and -not (Test-Path -LiteralPath $pp)) { ' (folder is gone)' })" }
+    }
+    Add-FxStep 'media' 'Music, video and torrent files' {
+        $m = @($script:FxFiles | Where-Object { $_.Name -match $media })
+        foreach ($g in @($m | Group-Object DirectoryName | Sort-Object Count -Descending)) { "FOLDER $($g.Name) - $($g.Count) file(s)" }
+        $m | Select-Object -First 400 | ForEach-Object { Get-FxFileLine $_ }
+    }
+    Add-FxStep 'archives' 'Archives, disk images and password safes' { $userFiles | Where-Object { $_.Name -match '(?i)\.(zip|rar|7z|tar|gz|tgz|iso|img|vhdx?|vmdk|kdbx?|hc|tc|gpg|pgp|asc|enc)$' } | Select-Object -First 300 | ForEach-Object { Get-FxFileLine $_ } }
+    Add-FxStep 'network' 'Open ports and connections, with the program behind each' {
+        $svc = @{}; foreach ($s in @(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue)) { if ($s.ProcessId) { $svc["$($s.ProcessId)"] = "$($svc["$($s.ProcessId)"]) $($s.Name)" } }
+        $proc = @{}; foreach ($q in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) { $proc["$($q.ProcessId)"] = $q }
+        foreach ($t in @(Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { "$($_.State)" -in @('Listen', 'Established', 'SynSent') } | Sort-Object { "$($_.State)" -ne 'Listen' }, LocalPort)) {
+            $q = $proc["$($t.OwningProcess)"]
+            "TCP $($t.LocalAddress):$($t.LocalPort) $($t.State)$(if ("$($t.State)" -ne 'Listen') { " to $($t.RemoteAddress):$($t.RemotePort)" }) | PID $($t.OwningProcess) $($q.Name) | $($q.ExecutablePath) | command: $($q.CommandLine)$(if ($svc["$($t.OwningProcess)"]) { " | service:$($svc["$($t.OwningProcess)"])" })"
+        }
+        foreach ($t in @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Sort-Object LocalPort -Unique)) { $q = $proc["$($t.OwningProcess)"]; "UDP $($t.LocalAddress):$($t.LocalPort) | PID $($t.OwningProcess) $($q.Name) | $($q.ExecutablePath)" }
+    }
+    Add-FxStep 'programs-running' 'Running programs outside the Windows folder, or with suspicious commands' {
+        foreach ($q in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
+            $ep = "$($q.ExecutablePath)"
+            if ($ep -and $ep -like "$env:SystemRoot\*" -and "$($q.CommandLine)" -notmatch '(?i)-e(nc|ncodedcommand)?\s|downloadstring|\\temp\\|\\users\\|frombase64|hidden') { continue }
+            if (-not $ep) { continue }
+            $h = try { (Get-FileHash -LiteralPath $ep -Algorithm SHA256 -ErrorAction Stop).Hash } catch { '?' }
+            "$($q.Name) | PID $($q.ProcessId), started by PID $($q.ParentProcessId) | $ep | started $(Get-FxTime $q.CreationDate) | command: $($q.CommandLine) | SHA256 $h"
+        }
+    }
+    Add-FxStep 'services' 'Services whose program is outside the Windows folder' {
+        foreach ($s in @(Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object { "$($_.PathName)" -and "$($_.PathName)" -notmatch '(?i)^"?(%systemroot%|[a-z]:\\windows)\\(system32|syswow64|servicing|microsoft\.net)\\' })) { "$($s.Name) ('$($s.DisplayName)') | $($s.State), $($s.StartMode) | runs as $($s.StartName) | $($s.PathName)" }
+    }
+    Add-FxStep 'start-up' 'Programs that start by themselves' {
+        foreach ($s in @(Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue)) { "$($s.Name) | $($s.Command) | from $($s.Location) | user $($s.User)" }
+        foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce') {
+            $i = Get-Item -LiteralPath $k -ErrorAction SilentlyContinue; if ($i) { foreach ($n in $i.GetValueNames()) { "$n | $($i.GetValue($n)) | from $k" } }
+        }
+        $w = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue; "Winlogon Shell = $($w.Shell) | Userinit = $($w.Userinit)"
+        foreach ($i in @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options' -ErrorAction SilentlyContinue)) { $dv = (Get-ItemProperty -LiteralPath $i.PSPath -ErrorAction SilentlyContinue).Debugger; if ($dv) { "Starting $($i.PSChildName) runs instead: $dv (Image File Execution Options)" } }
+        foreach ($c in 'CommandLineEventConsumer', 'ActiveScriptEventConsumer') { foreach ($i in @(Get-CimInstance -Namespace root\subscription -ClassName $c -ErrorAction SilentlyContinue)) { "WMI $($i.Name) | $($i.CommandLineTemplate)$($i.ScriptText)" } }
+        foreach ($p in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue)) { foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $p.FullName 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup') -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' })) { "Startup folder: $(Get-FxFileLine $f)" } }
+    }
+    Add-FxStep 'tasks' 'Scheduled tasks that are not from Microsoft, or run something odd' {
+        foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+            $act = (@($t.Actions | ForEach-Object { "$($_.Execute) $($_.Arguments)".Trim() }) -join '; ')
+            if ("$($t.TaskPath)" -match '^\\Microsoft\\' -and $act -notmatch '(?i)\\temp\\|\\users\\|powershell|cmd\.exe|\.(ps1|vbs|bat)|http') { continue }
+            $trg = (@($t.Triggers | ForEach-Object { "$($_.CimClass.CimClassName) $($_.StartBoundary) $($_.Repetition.Interval)".Trim() }) -join '; ')
+            "$($t.TaskPath)$($t.TaskName) | $($t.State) | runs: $act | as $($t.Principal.UserId) | when: $trg | author $($t.Author)"
+        }
+    }
+    Add-FxStep 'software' 'Installed programs, newest first' {
+        Get-ItemProperty $uninstall -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName } | Sort-Object { "$($_.InstallDate)" } -Descending | ForEach-Object { "$($_.DisplayName) | version $($_.DisplayVersion) | $($_.Publisher) | installed $($_.InstallDate) | $($_.InstallLocation)" } | Select-Object -Unique
+    }
+    Add-FxStep 'shares' 'Shared folders and who may use them' {
+        foreach ($s in @(Get-SmbShare -ErrorAction SilentlyContinue)) { $acc = @(Get-SmbShareAccess -Name $s.Name -ErrorAction SilentlyContinue | ForEach-Object { "$($_.AccountName)=$($_.AccessRight)" }) -join ', '; "$($s.Name) | $($s.Path) | '$($s.Description)' | $acc" }
+    }
+    Add-FxStep 'names' 'Hosts file and names this computer looked up lately' {
+        Get-Content -LiteralPath "$env:SystemRoot\System32\drivers\etc\hosts" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^\s*[^#\s]' } | ForEach-Object { "hosts: $_" }
+        Get-DnsClientCache -ErrorAction SilentlyContinue | Select-Object -First 100 | ForEach-Object { "looked up: $($_.Entry) -> $($_.Data)" }
+    }
+    Add-FxStep 'firewall' 'Firewall rules that somebody added' {
+        foreach ($r in @(Get-NetFirewallRule -Enabled True -ErrorAction SilentlyContinue | Where-Object { -not $_.Group -and -not $_.DisplayGroup } | Select-Object -First 80)) {
+            $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue; $af = $r | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue
+            "$($r.DisplayName) | $($r.Direction) $($r.Action) | $($pf.Protocol) port $($pf.LocalPort -join ',') | $($af.Program)"
+        }
+    }
+    Add-FxStep 'defender' 'What Microsoft Defender found, and its exclusions' {
+        foreach ($d in @(Get-MpThreatDetection -ErrorAction SilentlyContinue)) { "$(Get-FxTime $d.InitialDetectionTime) | threat $($d.ThreatID) | $($d.Resources -join ', ') | user $($d.DomainUser) | $($d.ProcessName)" }
+        foreach ($d in @(Get-MpThreat -ErrorAction SilentlyContinue)) { "Threat $($d.ThreatID) is $($d.ThreatName) | $($d.Resources -join ', ')" }
+        $mp = Get-MpPreference -ErrorAction SilentlyContinue; foreach ($n in 'ExclusionPath', 'ExclusionProcess', 'ExclusionExtension') { foreach ($v in @($mp.$n)) { if ($v) { "${n}: $v" } } }
+    }
+    Add-FxStep 'events-accounts' 'Accounts created, deleted, changed (event log Security)' {
+        $say = @{ 4720 = 'created account'; 4722 = 'enabled account'; 4723 = 'changed own password'; 4724 = 'reset the password of'; 4725 = 'disabled account'; 4726 = 'deleted account'; 4728 = 'added to domain group'; 4732 = 'added to local group'; 4733 = 'removed from local group'; 4738 = 'changed account'; 4740 = 'locked out'; 4756 = 'added to universal group'; 4781 = 'renamed account' }
+        foreach ($e in @(Get-FxEvents 'Security' @(4720, 4722, 4724, 4725, 4726, 4728, 4732, 4733, 4740, 4756, 4781) 200)) { "$($e.Time) | $($e.D.SubjectUserName) $($say[[int]$e.Id]) $($e.D.TargetUserName)$($e.D.OldTargetUserName) $($e.D.NewTargetUserName) $(if ($e.D.MemberSid) { "member $($e.D.MemberName) $($e.D.MemberSid)" }) (event $($e.Id))" }
+    }
+    Add-FxStep 'events-logons' 'Failed and remote logons' {
+        $bad = @(Get-FxEvents 'Security' @(4625) 2000)
+        foreach ($g in @($bad | Group-Object { "$($_.D.TargetUserName) from $($_.D.IpAddress) ($($_.D.WorkstationName))" } | Sort-Object Count -Descending | Select-Object -First 40)) { "FAILED $($g.Count) times: $($g.Name) | first $(($g.Group | Select-Object -Last 1).Time) | last $(($g.Group | Select-Object -First 1).Time)" }
+        foreach ($e in @(Get-FxEvents 'Security' @(4624) 1000 | Where-Object { "$($_.D.LogonType)" -in @('3', '10') -and "$($_.D.IpAddress)" -notin @('', '-', '::1', '127.0.0.1') } | Select-Object -First 60)) { "$($e.Time) | $($e.D.TargetUserName) logged on from $($e.D.IpAddress) (type $($e.D.LogonType)$(if ("$($e.D.LogonType)" -eq '10') { ', Remote Desktop' }))" }
+        foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational'; Id = 21, 25 } -MaxEvents 40 -ErrorAction SilentlyContinue)) { "$(Get-FxTime $e.TimeCreated) | Remote Desktop: $(("$($e.Message)" -replace '\s+', ' '))" }
+    }
+    Add-FxStep 'events-system' 'Logs that were cleared, clock changes, shutdowns' {
+        foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 1102, 4616, 4719 } -MaxEvents 40 -ErrorAction SilentlyContinue) + @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 104, 1074, 6008 } -MaxEvents 60 -ErrorAction SilentlyContinue)) { $tx = "$($e.Message)" -replace '\s+', ' '; "$(Get-FxTime $e.TimeCreated) | event $($e.Id) | $($tx.Substring(0, [Math]::Min(260, $tx.Length)))" }
+    }
+    Add-FxStep 'events-services' 'Services, tasks and programs that were installed' {
+        foreach ($e in @(Get-FxEvents 'System' @(7045) 100)) { "$($e.Time) | service '$($e.D.ServiceName)' installed: $($e.D.ImagePath) | runs as $($e.D.AccountName)" }
+        foreach ($e in @(Get-FxEvents 'Security' @(4697, 4698, 4702) 100)) { "$($e.Time) | $($e.D.SubjectUserName) event $($e.Id): $($e.D.ServiceName)$($e.D.TaskName) $($e.D.ServiceFileName)" }
+        foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'MsiInstaller'; Id = 1033, 1034, 11707, 11724 } -MaxEvents 80 -ErrorAction SilentlyContinue)) { $tx = "$($e.Message)" -replace '\s+', ' '; "$(Get-FxTime $e.TimeCreated) | $($tx.Substring(0, [Math]::Min(220, $tx.Length)))" }
+    }
+    Add-FxStep 'events-powershell' 'PowerShell scripts that ran and look suspicious' {
+        foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-PowerShell/Operational'; Id = 4104 } -MaxEvents 400 -ErrorAction SilentlyContinue)) {
+            $tx = "$($e.Message)"; if ($tx -match '(?i)MegaScript|Cpx|Forensics' -or $tx -notmatch '(?i)download|webclient|invoke-expression|\biex\b|frombase64|new-localuser|add-localgroupmember|set-mppreference|tcpclient|hidden|bypass') { continue }
+            $tx = $tx -replace '\s+', ' '; "$(Get-FxTime $e.TimeCreated) | $($tx.Substring(0, [Math]::Min(500, $tx.Length)))"
+        }
+    }
+    Add-FxStep 'commands' 'Commands that users typed in PowerShell and in the Run box' {
+        foreach ($p in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue)) {
+            $f = Join-Path $p.FullName 'AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'
+            if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -Tail 200 -ErrorAction SilentlyContinue | ForEach-Object { "$($p.Name)> $_" } }
+        }
+        foreach ($h in @(Get-ChildItem Registry::HKEY_USERS -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' })) {
+            foreach ($k in 'RunMRU', 'TypedPaths') { $i = Get-Item -LiteralPath "Registry::HKEY_USERS\$($h.PSChildName)\Software\Microsoft\Windows\CurrentVersion\Explorer\$k" -ErrorAction SilentlyContinue; if ($i) { foreach ($n in $i.GetValueNames()) { if ($n -ne 'MRUList') { "$($h.PSChildName) ${k}: $($i.GetValue($n))" } } } }
+        }
+    }
+    Add-FxStep 'recent' 'Programs and files that were used' {
+        foreach ($h in @(Get-ChildItem Registry::HKEY_USERS -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match '^S-1-5-21-[\d-]+$' })) {
+            foreach ($g in @(Get-ChildItem "Registry::HKEY_USERS\$($h.PSChildName)\Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist" -ErrorAction SilentlyContinue)) {
+                $i = Get-Item -LiteralPath "$($g.PSPath)\Count" -ErrorAction SilentlyContinue; if (-not $i) { continue }
+                foreach ($n in $i.GetValueNames()) {
+                    $v = $i.GetValue($n); if ($v -isnot [byte[]] -or $v.Length -lt 68) { continue }
+                    $ft = [BitConverter]::ToInt64($v, 60); if ($ft -le 0) { continue }
+                    "$($h.PSChildName) started $(ConvertFrom-FxShift $n 13) $([BitConverter]::ToInt32($v, 4)) time(s), last $(Get-FxTime ([datetime]::FromFileTime($ft)))"
+                }
+            }
+        }
+        foreach ($p in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue)) { foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $p.FullName 'AppData\Roaming\Microsoft\Windows\Recent') -Filter *.lnk -File -Force -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 60)) { "$($p.Name) opened $($f.BaseName) on $(Get-FxTime $f.LastWriteTime)" } }
+        foreach ($f in @(Get-ChildItem -LiteralPath "$env:SystemRoot\Prefetch" -Filter *.pf -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 150)) { "Prefetch: $($f.BaseName -replace '-[0-9A-F]{8}$', '') last ran $(Get-FxTime $f.LastWriteTime), first ran $(Get-FxTime $f.CreationTime)" }
+    }
+    Add-FxStep 'recycle-bin' 'Deleted files that are still in the Recycle Bin' {
+        foreach ($f in @(Get-ChildItem -LiteralPath "$env:SystemDrive\`$Recycle.Bin" -Recurse -Force -File -Filter '$I*' -ErrorAction SilentlyContinue | Select-Object -First 400)) {
+            $b = Get-FxBytes $f.FullName 4096; if ($b.Length -lt 28) { continue }
+            $name = if ($b[0] -eq 2) { [Text.Encoding]::Unicode.GetString($b, 28, [Math]::Min($b.Length - 28, 2 * [BitConverter]::ToInt32($b, 24))) } else { [Text.Encoding]::Unicode.GetString($b, 24, $b.Length - 24) }
+            "$($name.Trim([char]0)) | $([BitConverter]::ToInt64($b, 8)) bytes | deleted $(Get-FxTime ([datetime]::FromFileTime([BitConverter]::ToInt64($b, 16)))) by $(Split-Path -Leaf (Split-Path $f.FullName)) | content is in $(Join-Path (Split-Path $f.FullName) ('$R' + $f.Name.Substring(2)))"
+        }
+    }
+    Add-FxStep 'usb' 'USB drives that were connected' {
+        foreach ($d in @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Enum\USBSTOR' -ErrorAction SilentlyContinue)) { foreach ($s in @(Get-ChildItem -LiteralPath $d.PSPath -ErrorAction SilentlyContinue)) { "$((Get-ItemProperty -LiteralPath $s.PSPath -ErrorAction SilentlyContinue).FriendlyName) | type $($d.PSChildName) | serial $($s.PSChildName)" } }
+        $md = Get-Item 'HKLM:\SYSTEM\MountedDevices' -ErrorAction SilentlyContinue; if ($md) { foreach ($n in $md.GetValueNames()) { $t = [Text.Encoding]::Unicode.GetString([byte[]]$md.GetValue($n)); if ($t -match 'USB') { "$n was $t" } } }
+    }
+    Add-FxStep 'browsers' 'Web addresses in the browser histories' {
+        foreach ($p in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue)) {
+            $dbs = @()
+            foreach ($r in 'AppData\Local\Google\Chrome\User Data', 'AppData\Local\Microsoft\Edge\User Data', 'AppData\Local\BraveSoftware\Brave-Browser\User Data') { $dbs += @(Get-ChildItem -LiteralPath (Join-Path $p.FullName $r) -Directory -ErrorAction SilentlyContinue | ForEach-Object { foreach ($n in 'History', 'Bookmarks') { Get-Item -LiteralPath (Join-Path $_.FullName $n) -ErrorAction SilentlyContinue } }) }
+            $dbs += @(Get-ChildItem -LiteralPath (Join-Path $p.FullName 'AppData\Roaming\Mozilla\Firefox\Profiles') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-Item -LiteralPath (Join-Path $_.FullName 'places.sqlite') -ErrorAction SilentlyContinue })
+            foreach ($f in $dbs) {
+                $t = [Text.Encoding]::GetEncoding(28591).GetString((Get-FxBytes $f.FullName))
+                $urls = @([regex]::Matches($t, '(?:https?|ftp|file)://[\x21-\x7e]{4,300}') | ForEach-Object { $_.Value } | Where-Object { $_ -notmatch '(?i)^https?://([\w.-]+\.)?(microsoft|msn|bing|google|gstatic|mozilla|firefox|windows|live|office)\.(com|net|org)/?($|[^?]*$)' } | Select-Object -Unique -First 250)
+                foreach ($x in $urls) { "$($p.Name) $($f.Directory.Name)\$($f.Name): $x" }
+            }
+        }
+        foreach ($h in @(Get-ItemProperty "Registry::HKEY_USERS\*\Software\Microsoft\Internet Explorer\TypedURLs" -ErrorAction SilentlyContinue)) { foreach ($q in $h.PSObject.Properties) { if ($q.Name -like 'url*') { "typed in Internet Explorer: $($q.Value)" } } }
+    }
+    Add-FxStep 'downloads' 'Where downloaded files came from' {
+        $zone = 'Zone.Identifier'
+        foreach ($f in @($userFiles | Where-Object { $_.FullName -match '(?i)\\(Downloads|Desktop|Documents|Temp)\\' } | Select-Object -First 1500)) {
+            $z = @(Get-Content -LiteralPath $f.FullName -Stream $zone -ErrorAction SilentlyContinue); if (-not $z.Count) { continue }
+            "$($f.FullName) | $((@($z | Where-Object { $_ -match '^(HostUrl|ReferrerUrl|ZoneId)=' }) -join ' | '))"
+        }
+    }
+    Add-FxStep 'streams' 'Data hidden behind other files (alternate data streams)' {
+        foreach ($f in @($userFiles | Select-Object -First 6000)) {
+            if ($script:FxClock.Elapsed.TotalSeconds -gt $script:FxSeconds) { '(stopped: time is up)'; break }
+            foreach ($s in @(Get-Item -LiteralPath $f.FullName -Stream * -Force -ErrorAction SilentlyContinue | Where-Object { $_.Stream -notin @(':$DATA', 'Zone.Identifier', 'SmartScreen') -and "$($_.Stream)" })) {
+                $tx = (@(Get-Content -LiteralPath $f.FullName -Stream $s.Stream -TotalCount 5 -ErrorAction SilentlyContinue) -join ' ') -replace '[^\x20-\x7e]', '.'
+                "$($f.FullName):$($s.Stream) ($($s.Length) bytes) = $($tx.Substring(0, [Math]::Min(300, $tx.Length)))"
+            }
+        }
+    }
+    Add-FxStep 'hidden-files' 'Hidden files of users' { $userFiles | Where-Object { ($_.Attributes -band [IO.FileAttributes]::Hidden) -and $_.Name -notmatch '(?i)^(desktop\.ini|thumbs\.db|ntuser.*|~\$.*|bootmgr|BOOTNXT|DumpStack.*)$' } | Select-Object -First 200 | ForEach-Object { Get-FxFileLine $_ } }
+    Add-FxStep 'images' 'Pictures with something hidden in them' { foreach ($f in @($userFiles | Where-Object { $_.Name -match $pics -and $_.Length -lt 20MB } | Select-Object -First 300)) { foreach ($n in @(Get-FxImageNote $f)) { "$($f.FullName): $n" } } }
+    Add-FxStep 'wrong-type' 'Files whose name does not match what they are' { foreach ($f in @($userFiles | Where-Object { $_.Length -gt 16 } | Select-Object -First 4000)) { Get-FxTypeNote $f } }
+    Add-FxStep 'metadata' 'Author, camera and place stored in documents and photos' { foreach ($f in @($userFiles | Where-Object { $_.Name -match '(?i)\.(docx|xlsx|pptx|docm|xlsm|jpe?g)$' -and $_.Length -lt 20MB } | Select-Object -First 250)) { Get-FxMeta $f } }
+    Add-FxStep 'mail' 'Saved e-mails and mailboxes' {
+        foreach ($f in @($userFiles | Where-Object { $_.Name -match '(?i)\.(eml|msg|pst|ost|mbox)$' } | Select-Object -First 100)) {
+            Get-FxFileLine $f
+            if ($f.Extension -eq '.eml') { Get-Content -LiteralPath $f.FullName -TotalCount 60 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^(From|To|Subject|Date|Reply-To|Return-Path|Received):|filename=' } | ForEach-Object { "    $_" } }
+        }
+    }
+    Add-FxStep 'personal-data' 'Files with card, social security or phone numbers' {
+        $hits = 0
+        foreach ($f in @($userFiles | Where-Object { $_.Name -match '(?i)\.(txt|csv|log|sql|json|xml|html?|md|ini|conf|rtf)$' -and $_.Length -lt 2MB -and $_.Length -gt 8 } | Select-Object -First 1500)) {
+            $t = [Text.Encoding]::UTF8.GetString((Get-FxBytes $f.FullName 2MB)); $v = @()
+            foreach ($r in @(@('social security number', '(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])'), @('card number', '(?<!\d)(?:4\d{3}|5[1-5]\d{2}|3[47]\d{2}|6011)[ -]?\d{4,6}[ -]?\d{4,5}[ -]?\d{0,4}(?!\d)'), @('phone number', '(?<!\d)\(?\d{3}\)?[ -.]\d{3}[-.]\d{4}(?!\d)'))) { $c = [regex]::Matches($t, $r[1]).Count; if ($c) { $v += "$c x $($r[0])" } }
+            if ($v) { "$($f.FullName): $($v -join ', ')"; $hits++; if ($hits -ge 100) { break } }
+        }
+    }
+    Add-FxStep 'secrets' 'Files that talk about passwords (file and line, not the password)' {
+        foreach ($f in @($userFiles | Where-Object { $_.Name -match '(?i)\.(txt|csv|ini|conf|config|xml|ps1|bat|cmd|vbs|php|py|json|ya?ml|env|sql|rdp|log)$' -and $_.Length -lt 1MB } | Select-Object -First 1500)) {
+            $n = 0; foreach ($l in @(Get-Content -LiteralPath $f.FullName -TotalCount 2000 -ErrorAction SilentlyContinue)) { $n++; if ($l -match '(?i)(pass(word|wd|phrase)?|pwd|secret|api[_-]?key|token)\s*["'']?\s*[:=]\s*\S') { "$($f.FullName) line $n"; break } }
+        }
+    }
+    Add-FxStep 'drivers' 'Drivers that Microsoft did not sign' {
+        foreach ($d in @(Get-CimInstance Win32_SystemDriver -ErrorAction SilentlyContinue | Where-Object { "$($_.State)" -eq 'Running' -and "$($_.PathName)" -and "$($_.PathName)" -notmatch '(?i)\\system32\\drivers\\[^\\]+$|DriverStore' })) { "$($d.Name) | $($d.PathName)" }
+    }
+    Add-FxStep 'web' 'Web sites and what looks like a web shell' {
+        if (Get-Command Get-Website -ErrorAction SilentlyContinue) { foreach ($s in @(Get-Website -ErrorAction SilentlyContinue)) { "Site $($s.Name) | $($s.State) | $($s.PhysicalPath) | $((@($s.Bindings.Collection | ForEach-Object { "$($_.protocol) $($_.bindingInformation)" }) -join ', ')) | log $($s.LogFile.Directory)" } }
+        $rx = '(?i)' + 'ev' + 'al\s*\(|shell_' + 'exec|pass' + 'thru|cmd\.exe|ProcessStartInfo|WScript\.Shell|system\s*\(\s*\$_'
+        foreach ($f in @($script:FxFiles | Where-Object { $_.Name -match '(?i)\.(php\d?|phtml|aspx?|ashx|jsp)$' -and $_.Length -lt 1MB } | Select-Object -First 2000)) { if ([Text.Encoding]::UTF8.GetString((Get-FxBytes $f.FullName 1MB)) -match $rx) { "runs commands? $(Get-FxFileLine $f)" } }
+    }
+    Add-FxStep 'web-logs' 'Visitors in the web and FTP logs' {
+        foreach ($d in "$env:SystemDrive\inetpub\logs\LogFiles", "$env:SystemDrive\xampp\apache\logs", "$env:SystemDrive\Apache24\logs") {
+            foreach ($f in @(Get-ChildItem -LiteralPath $d -Recurse -File -Filter *.log -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 8)) {
+                $l = @(Get-Content -LiteralPath $f.FullName -Tail 20000 -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '^#' })
+                foreach ($g in @($l | ForEach-Object { if ($_ -match '(?<![\d.])((?!127\.|0\.0)\d{1,3}(?:\.\d{1,3}){3})(?![\d.])') { $Matches[1] } } | Group-Object | Sort-Object Count -Descending | Select-Object -First 10)) { "$($f.FullName): $($g.Count) line(s) with $($g.Name)" }
+                $l | Where-Object { $_ -match '(?i)union.{1,12}select|\.\./|%2e%2e|cmd=|/etc/passwd|<script|xp_cmd|sqlmap|nikto|nmap|wpscan' } | Select-Object -First 25 | ForEach-Object { "attack? $($_.Substring(0, [Math]::Min(240, $_.Length)))" }
+            }
+        }
+    }
+    if ((Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).DomainRole -ge 4 -and (Get-Command Get-ADDomain -ErrorAction SilentlyContinue)) {
+        Add-FxStep 'directory' 'Active Directory' {
+            $d = Get-ADDomain -ErrorAction Stop; "Domain $($d.DNSRoot) | NetBIOS $($d.NetBIOSName) | SID $($d.DomainSID) | level $($d.DomainMode) | PDC $($d.PDCEmulator) | RID master $($d.RIDMaster) | infrastructure master $($d.InfrastructureMaster)"
+            try { $f = Get-ADForest -ErrorAction Stop; "Forest $($f.Name) | level $($f.ForestMode) | schema master $($f.SchemaMaster) | naming master $($f.DomainNamingMaster) | global catalogs $($f.GlobalCatalogs -join ', ')" } catch {}
+            foreach ($u in @(Get-ADUser -Filter * -Properties whenCreated, LastLogonDate, PasswordLastSet, Description, ServicePrincipalName, AdminCount -ErrorAction SilentlyContinue)) { "$($u.SamAccountName) | SID $($u.SID) | enabled $($u.Enabled) | created $(Get-FxTime $u.whenCreated) | last logon $(Get-FxTime $u.LastLogonDate) | password set $(Get-FxTime $u.PasswordLastSet) | '$($u.Description)' | SPN $(@($u.ServicePrincipalName) -join ',') | $($u.DistinguishedName)" }
+            foreach ($g in 'Domain Admins', 'Enterprise Admins', 'Schema Admins', 'Administrators', 'DnsAdmins', 'Remote Desktop Users') { $m = @(Get-ADGroupMember -Identity $g -ErrorAction SilentlyContinue | ForEach-Object { $_.SamAccountName }); "Group ${g}: $($m -join ', ')" }
+            foreach ($c in @(Get-ADComputer -Filter * -ErrorAction SilentlyContinue)) { "Computer $($c.Name) | $($c.DistinguishedName)" }
+        }
+        Add-FxStep 'directory-policy' 'Group Policy and domain password rules' {
+            $p = Get-ADDefaultDomainPasswordPolicy -ErrorAction SilentlyContinue; if ($p) { "Password rules: length $($p.MinPasswordLength), history $($p.PasswordHistoryCount), max age $($p.MaxPasswordAge), min age $($p.MinPasswordAge), complex $($p.ComplexityEnabled), lockout $($p.LockoutThreshold), reversible $($p.ReversibleEncryptionEnabled)" }
+            if (Get-Command Get-GPO -ErrorAction SilentlyContinue) { foreach ($g in @(Get-GPO -All -ErrorAction SilentlyContinue)) { "Policy $($g.DisplayName) | {$($g.Id)} | $($g.GpoStatus) | owner $($g.Owner) | created $(Get-FxTime $g.CreationTime) | changed $(Get-FxTime $g.ModificationTime)" } }
+        }
+    }
+    if (Get-Command Get-DnsServerZone -ErrorAction SilentlyContinue) {
+        Add-FxStep 'dns-server' 'Zones and records of the DNS server' {
+            foreach ($z in @(Get-DnsServerZone -ErrorAction SilentlyContinue | Where-Object { -not $_.IsAutoCreated })) {
+                "Zone $($z.ZoneName) | $($z.ZoneType) | transfers $($z.SecureSecondaries) | updates $($z.DynamicUpdate)"
+                foreach ($r in @(Get-DnsServerResourceRecord -ZoneName $z.ZoneName -ErrorAction SilentlyContinue | Where-Object { "$($_.RecordType)" -in @('A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'PTR') } | Select-Object -First 200)) { $v = $r.RecordData; "    $($r.HostName).$($z.ZoneName) $($r.RecordType) $($v.IPv4Address)$($v.IPv6Address)$($v.HostNameAlias)$($v.MailExchange)$($v.DescriptiveText)$($v.NameServer)$($v.PtrDomainName)" }
+            }
+        }
+    }
+}
+
+function Get-FxHints($Question) {
+    # The likely answers to one question: first what fits the names in it, then the collections about its topic.
+    $t = $Question.Text; $ask = ($t -split '(?im)^\s*(ANSWER|EXAMPLE)\b')[0]; $words = New-Object System.Collections.Generic.List[string]
+    foreach ($m in [regex]::Matches($ask, '[A-Za-z0-9_\-]{1,60}\.[A-Za-z0-9]{2,5}\b')) { $words.Add($m.Value) }
+    foreach ($m in [regex]::Matches($ask, '["''\u201c]([^"''\u201c\u201d\r\n]{2,80})["''\u201d]')) { $words.Add($m.Groups[1].Value) }
+    foreach ($m in [regex]::Matches($ask, '(?i)\b(?:port|event(?: id)?)\s+(\d{2,5})\b')) { $words.Add($m.Groups[1].Value) }
+    foreach ($l in @($script:FxData['accounts'])) { $n = ("$l" -split ' \| ')[0].Trim(); if ($n -and $n.Length -ge 3 -and $n -notmatch '^(Group|Profile) ' -and $ask -match "(?i)(?<![\w.])$([regex]::Escape($n))(?![\w])") { $words.Add($n) } }
+    $names = @($words | Where-Object { $_ -notmatch '(?i)^(www|http|e\.g|i\.e)' } | Select-Object -Unique)
+
+    foreach ($c in @(Get-FxCodes $t)) { foreach ($r in @(ConvertFrom-FxText $c)) { "Decoded '$($c.Substring(0, [Math]::Min(60, $c.Length)))' -> $r" } }
+    foreach ($n in $names) {
+        foreach ($f in @($script:FxFiles | Where-Object { $_.Name -ieq $n } | Select-Object -First 10)) {
+            "File: $(Get-FxFileLine $f)"
+            if ($f.Length -lt 200MB) { foreach ($a in 'MD5', 'SHA1', 'SHA256') { try { "      $a $((Get-FileHash -LiteralPath $f.FullName -Algorithm $a -ErrorAction Stop).Hash.ToLower())" } catch {} } }
+            foreach ($x in @(Get-FxImageNote $f) + @(Get-FxTypeNote $f) + @(Get-FxMeta $f)) { if ($x) { "      $x" } }
+            if ($f.Length -lt 200KB -and $f.Extension -match '(?i)^\.(txt|log|csv|)$') { foreach ($c in @(Get-FxCodes ([Text.Encoding]::UTF8.GetString((Get-FxBytes $f.FullName 200KB))))) { foreach ($r in @(ConvertFrom-FxText $c)) { "      decoded -> $r" } } }
+        }
+    }
+    foreach ($m in [regex]::Matches($t, '(?<![0-9A-Fa-f])([0-9A-Fa-f]{64}|[0-9A-Fa-f]{40}|[0-9A-Fa-f]{32})(?![0-9A-Fa-f])')) {
+        $al = @{ 32 = 'MD5'; 40 = 'SHA1'; 64 = 'SHA256' }[$m.Length]; $hit = $false
+        foreach ($f in @($script:FxFiles | Where-Object { $_.Length -lt 50MB } | Select-Object -First 3000)) {
+            if ($script:FxClock.Elapsed.TotalSeconds -gt $script:FxSeconds + 60) { break }
+            if ((Get-FileHash -LiteralPath $f.FullName -Algorithm $al -ErrorAction SilentlyContinue).Hash -eq $m.Value) { "The $al hash $($m.Value) belongs to $($f.FullName)"; $hit = $true; break }
+        }
+        if (-not $hit) { "$($m.Value) is a $al hash; no file outside Windows has it$(if ($al -eq 'MD5') { ' (it can also be a Windows password hash)' })" }
+    }
+    $done = @{}
+    # The topic that shares the most words with the question comes first
+    $rank = @(for ($i = 0; $i -lt $script:FxTopics.Count; $i++) {
+        $hits = @([regex]::Matches("$ask", $script:FxTopics[$i][0], 'IgnoreCase') | ForEach-Object { $_.Value.ToLowerInvariant() } | Select-Object -Unique).Count
+        if ($hits) { [pscustomobject]@{ At = $i; Hits = $hits } }
+    })
+    foreach ($at in @($rank | Sort-Object @{ Expression = 'Hits'; Descending = $true }, At | ForEach-Object { $_.At })) {
+        $r = $script:FxTopics[$at]
+        foreach ($s in $r[1] -split ',') {
+            if ($done[$s] -or -not $script:FxData.Contains($s)) { continue }
+            $done[$s] = $true; $all = @($script:FxData[$s]); if (-not $all.Count) { continue }
+            $pick = @($all | Where-Object { $l = $_; @($names | Where-Object { $l.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 } | Select-Object -First 12)
+            if (-not $pick.Count) { $pick = @($all | Select-Object -First 6) }
+            "[$s.txt] $($all.Count) line(s), best ones:"; foreach ($l in $pick) { "      $($l.Substring(0, [Math]::Min(420, $l.Length)))" }
+        }
+    }
+}
+
+function Invoke-CpxForensics {
+    # Only reads. The one thing it writes is the report folder.
+    $script:FxClock = [Diagnostics.Stopwatch]::StartNew(); $script:FxSkipped = @()
+    try { New-Item -ItemType Directory -Force -Path $script:FxDir -ErrorAction Stop | Out-Null } catch { Write-Host "Forensics helper: cannot create $($script:FxDir)" -ForegroundColor Yellow; return }
+    # Second run: keep what the first one saw, because the evidence may be gone by now
+    $hints = Join-Path $script:FxDir 'ANSWER-HINTS.txt'
+    if (Test-Path -LiteralPath $hints) { $script:FxDir = Join-Path $script:FxDir "run-$(Get-Date -Format 'yyyyMMdd-HHmmss')"; New-Item -ItemType Directory -Force -Path $script:FxDir | Out-Null; $hints = Join-Path $script:FxDir 'ANSWER-HINTS.txt' }
+    Write-Host "Forensics helper: collecting evidence for the questions (read-only, up to 3 minutes)..." -ForegroundColor Cyan
+    $script:FxFiles = @(Get-FxFileList)
+    Invoke-FxCollect
+    Add-FxStep 'decoded' 'Encoded text in small text files' {
+        foreach ($f in @($script:FxFiles | Where-Object { $_.Length -gt 5 -and $_.Length -lt 8KB -and $_.Extension -match '(?i)^\.(txt|md|log|csv|)$' -and $_.FullName -notmatch '(?i)\\AppData\\|README' } | Select-Object -First 250)) {
+            if ($script:FxClock.Elapsed.TotalSeconds -gt $script:FxSeconds) { '(stopped: time is up)'; break }
+            foreach ($c in @(Get-FxCodes ([Text.Encoding]::UTF8.GetString((Get-FxBytes $f.FullName 8KB))) | Select-Object -First 12)) { foreach ($r in @(ConvertFrom-FxText $c)) { "$($f.FullName): $r" } }
+        }
+    }
+    $out = New-Object System.Collections.Generic.List[string]
+    $out.Add("LIKELY ANSWERS TO THE FORENSICS QUESTIONS   $(Get-Date -Format 's')   $env:COMPUTERNAME"); $out.Add('These are hints from this computer as it was before the script changed anything. Check them, then type the answer yourself.'); $out.Add("All collections are in $($script:FxDir)"); $out.Add('')
+    $qs = @(Get-FxQuestions)
+    foreach ($q in $qs) {
+        $out.Add('=' * 78); $out.Add("$($q.Name)   ($($q.Path))"); $out.Add('=' * 78)
+        foreach ($l in ($q.Text.Trim() -split '\r?\n')) { $out.Add("  | $l") }
+        $out.Add(''); $h = @(try { Get-FxHints $q } catch { "(hint search stopped: $($_.Exception.Message))" })
+        if ($h.Count) { foreach ($l in $h) { $out.Add("$l") } } else { $out.Add('No hint found. Look through the collections.') }
+        $out.Add('')
+    }
+    if (-not $qs.Count) { $out.Add('No question files were found on any desktop. The collections can still help.') }
+    if ($script:FxSkipped.Count) { $out.Add("Left out because the time was up: $($script:FxSkipped -join ', ')") }
+    $out.Add(''); $out.Add('COLLECTIONS'); foreach ($k in $script:FxData.Keys) { $out.Add(("  {0,-20} {1} line(s)" -f "$k.txt", @($script:FxData[$k]).Count)) }
+    Set-Content -LiteralPath $hints -Value $out -Encoding UTF8 -ErrorAction SilentlyContinue
+    # Only administrators may read this: it lists where passwords and personal data are
+    & icacls.exe 'C:\CP-Notes\Forensics' /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' /Q 2>$null | Out-Null
+    Write-Host "Forensics helper: $($qs.Count) question file(s) read, hints are in $hints ($([int]$script:FxClock.Elapsed.TotalSeconds) s)" -ForegroundColor Green
+    if ($qs.Count) { Write-Host "  Open that file in another window and answer the questions BEFORE you confirm the summary below." -ForegroundColor Yellow }
+}
+Invoke-CpxForensics
+}
+function Wait-CpxForensics {
+    # The helper runs beside the README questions; nothing is changed before it has seen everything.
+    if (-not $script:FxJob) { return }
+    if ("$($script:FxJob.State)" -eq 'Running') { Write-Host 'Waiting for the forensics helper to finish reading (this computer must not change before that)...' -ForegroundColor Cyan }
+    $null = Wait-Job $script:FxJob -Timeout 300
+    Receive-Job $script:FxJob -ErrorAction SilentlyContinue
+    if ("$($script:FxJob.State)" -eq 'Running') { Stop-Job $script:FxJob -ErrorAction SilentlyContinue; Write-Host 'The forensics helper took too long; what it found so far is in C:\CP-Notes\Forensics' -ForegroundColor Yellow }
+    Remove-Job $script:FxJob -Force -ErrorAction SilentlyContinue
+    $script:FxJob = $null
+}
+if (-not $SelfTest) {
+    Write-Host "`nReading the forensics evidence in the background while you answer the README questions (read-only)." -ForegroundColor Cyan
+    try { $script:FxJob = Start-Job -ScriptBlock $FxCode -ErrorAction Stop } catch { & $FxCode }
+}
+
+# ---------------------------------------------------------------------
 # STEP 0: INTERACTIVE AUTHORIZATION & README DETAILS
 # ---------------------------------------------------------------------
 Section "Step 0: Details, Accounts, and Options"
@@ -1419,6 +2717,13 @@ $KeepSoftware = @($KeepSoftware | ForEach-Object { $_.Trim() } | Where-Object { 
 $AllowedPorts = @($AllowedPorts | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
 $ExtraProhibited = @($ExtraProhibited | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
 $RequiredGroupMemberships = @($RequiredGroupMemberships | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+# "group:user" is accepted too: the user is put first
+function Get-CpGroupOrder([string]$Entry, $Known) {
+    $p = @($Entry -split ':', 2 | ForEach-Object { $_.Trim() })
+    if ($p.Count -eq 2 -and (Normalize-Sam $p[1]) -in $Known -and (Normalize-Sam $p[0]) -notin $Known) { return "$($p[1]):$($p[0])" }
+    return $Entry
+}
+$RequiredGroupMemberships = @($RequiredGroupMemberships | ForEach-Object { Get-CpGroupOrder $_ (@($AuthorizedUsers) + @($AuthorizedAdmins)) })
 $UsersToCreate = @($UsersToCreate | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
 $KeepFiles = @($KeepFiles | Where-Object { $_ } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
 $TimeZone = if ($TimeZone) { $TimeZone.Trim() } else { '' }
@@ -1529,6 +2834,7 @@ if ($ListsProvided) {
     }
 }
 
+Wait-CpxForensics
 if (-not $Force -and -not $SelfTest) {
     $proceedResp = Read-Host "Forensics answers saved and summary checked? Start hardening? [y/N]"
     if (-not $proceedResp -or $proceedResp.Trim() -notmatch '^(y|yes)$') {
@@ -3413,7 +4719,7 @@ if (Confirm-Prompt "Configure automatic Windows Updates, Browser Policies (Edge/
                 }
             }
         } elseif ($appsToUpdate.Count -gt 0) {
-            Warn "winget/choco not available. Manually verify latest stable versions of: $(($appsToUpdate | ForEach-Object { $_.Name }) -join ', ')"
+            Warn "winget is not here yet. The updates at the end of the script take care of: $(($appsToUpdate | ForEach-Object { $_.Name }) -join ', ')"
         }
     } else {
         Info "Application updates skipped by request"
@@ -3429,12 +4735,21 @@ if (Confirm-Prompt "Configure automatic Windows Updates, Browser Policies (Edge/
         $wuScript = 'C:\CP-Notes\wu-install.ps1'
         $wuBody = @'
 # Installs every Windows update, and updates for other Microsoft programs. Started by the hardening script.
-# After a restart, run it again: powershell -ExecutionPolicy Bypass -File C:\CP-Notes\wu-install.ps1
+# It never restarts the computer. After a restart it goes on by itself (scheduled task CP-WindowsUpdate) until nothing is missing.
+# By hand: powershell -ExecutionPolicy Bypass -File C:\CP-Notes\wu-install.ps1
 $ErrorActionPreference = 'Continue'
 $log = 'C:\CP-Notes\wu-install.log'
 try { [Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal' } catch {}
 function L($m) { "$((Get-Date).ToString('s')) $m" | Out-File -FilePath $log -Append -Encoding ASCII }
-function Test-Room($gb) { $f = 99; try { $f = (New-Object System.IO.DriveInfo 'C').AvailableFreeSpace / 1GB } catch {}; if ($f -lt $gb) { L ('Stopped: only {0:n1} GB free on drive C. Free some space, then use Settings > Windows Update.' -f $f); L 'CP_WINDOWS_UPDATES_REVIEW'; exit 0 } }
+function Set-Later($on) {
+    # The task runs this file two minutes after a start. It is only there while updates are missing.
+    if ($on) { & schtasks.exe /Create /TN CP-WindowsUpdate /TR 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\CP-Notes\wu-install.ps1' /SC ONSTART /DELAY 0002:00 /RU SYSTEM /RL HIGHEST /F 2>$null | Out-Null
+        # Some VMs show the battery of the laptop; without this the task would wait for the charger
+        try { Set-ScheduledTask -TaskName CP-WindowsUpdate -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) -ErrorAction Stop | Out-Null } catch {} }
+    else { & schtasks.exe /Delete /TN CP-WindowsUpdate /F 2>$null | Out-Null }
+    return ($LASTEXITCODE -eq 0)
+}
+function Test-Room($gb) { $f = 99; try { $f = (New-Object System.IO.DriveInfo 'C').AvailableFreeSpace / 1GB } catch {}; if ($f -lt $gb) { L ('Stopped: only {0:n1} GB free on drive C. Free some space, then use Settings > Windows Update.' -f $f); [void](Set-Later $false); L 'CP_WINDOWS_UPDATES_REVIEW'; exit 0 } }
 function New-List($items) { $c = New-Object -ComObject Microsoft.Update.UpdateColl; foreach ($i in $items) { [void]$c.Add($i) }; return , $c }
 function Get-SkipReason($u) {
     # A new Windows version takes an hour and restarts several times; a preview is a test version.
@@ -3443,6 +4758,11 @@ function Get-SkipReason($u) {
     try { if ($u.InstallationBehavior.CanRequestUserInput) { return 'it asks questions while installing' } } catch {}
     return ''
 }
+# Only one copy at a time: a new run of the hardening script can meet the copy that goes on after a restart
+$free = $false
+try { $one = New-Object Threading.Mutex $false, 'Global\CP-WindowsUpdate'; $free = $one.WaitOne(0) } catch { $free = $_.Exception.GetBaseException() -is [Threading.AbandonedMutexException] }
+if (-not $free) { L 'Another copy is already working, this one stops.'; exit 0 }
+[void](Set-Later $true)
 $session = $null
 $mu = '7971f918-a847-4430-9279-4a52d1efe18d'; $haveMu = $false
 function Connect-Update {
@@ -3541,14 +4861,20 @@ for ($pass = 1; $pass -le 4 -and -not $restart; $pass++) {
 }
 L ('Result: {0} installed, {1} not installed' -f $good, $bad.Count)
 foreach ($t in $bad.Keys) { L "  still missing ($($bad[$t])): $t" }
-if ($restart) { L 'Restart the VM when it is safe (check your score first). Then run C:\CP-Notes\wu-install.ps1 once more: some updates only appear after a restart.'; L 'CP_WINDOWS_UPDATES_RESTART_NEEDED' }
-elseif ($searched -and $bad.Count -eq 0) { L 'CP_WINDOWS_UPDATES_DONE' }
+if ($restart) {
+    L 'Restart the VM when it is safe (check your score first): some updates only appear after a restart.'
+    if (Set-Later $true) { L 'The updates then go on by themselves, two minutes after the start.' } else { L 'Then run C:\CP-Notes\wu-install.ps1 once more.' }
+    L 'CP_WINDOWS_UPDATES_RESTART_NEEDED'
+    exit 0
+}
+[void](Set-Later $false)
+if ($searched -and $bad.Count -eq 0) { L 'CP_WINDOWS_UPDATES_DONE' }
 else { L 'CP_WINDOWS_UPDATES_REVIEW' }
 '@
         try {
             Set-Content -Path $wuScript -Value $wuBody -Encoding ASCII -Force -ErrorAction Stop
-            Start-Process -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $wuScript) -WindowStyle Hidden | Out-Null
-            Info "Started detached Windows Update download/install (log: C:\CP-Notes\wu-install.log)"
+            $script:CpWuReady = $true
+            Info 'Windows Update starts when everything else is done'
         } catch { Warn "Could not start background Windows Update install: $($_.Exception.Message)" }
     }
     Info "Automatic Windows Updates and Browser Policies configured"
@@ -3914,6 +5240,8 @@ if (Confirm-Prompt "Prune non-standard SMB shares and preserve required shares?"
 
 if (Confirm-Prompt "Kill backdoor processes, uninstall prohibited software/Appx, and sweep all fixed drives for hacking tools, media, and suspicious files?") {
     $badProcs = @('GooseDesktop','nc','ncat','netcat','nc64','wireshark','tshark','utorrent','bittorrent','qbittorrent','vuze','frostwire','limewire','deluge','ccleaner','teamviewer','anydesk','tftpd32','tftpd64','mimikatz','hashcat','cain','abel','aisleriot','nmap','zenmap','ophcrack','hydra','sqlmap','metasploit')
+    # and every program file of the catalog that the README does not name
+    $badProcs += @((Get-CpxCatalogFiles $KeepSoftware).Keys | Where-Object { $_ -like '*.exe' } | ForEach-Object { $_.Substring(0, $_.Length - 4) })
     $procPaths = @()
     foreach ($p in Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -in $badProcs }) {
         try { if ($p.Path) { $procPaths += $p.Path } } catch {}
@@ -3929,6 +5257,7 @@ if (Confirm-Prompt "Kill backdoor processes, uninstall prohibited software/Appx,
 
     if (-not (Test-Path $script:DeletedCsv)) { try { '"time","path","size","sha256","reason"' | Out-File -FilePath $script:DeletedCsv -Encoding ASCII } catch {} }
     $toolNames = @('nc.exe','ncat.exe','netcat.exe','nc64.exe')
+    $catFiles = Get-CpxCatalogFiles $KeepSoftware
     $toolPatterns = @('mimikatz*','hashcat*','pwdump*','fgdump*','gsecdump*','wce.exe','l0phtcrack*','john.exe','john-*.exe','*johntheripper*','cain.exe','abel.exe','ca_setup.exe','*keylogger*.exe','*keylog*.exe','*.torrent','*tftpd32*','*tftpd64*','*opentftp*','brutus*','ophcrack*','hydra*','aircrack*','sqlmap*','nikto*','lazagne*','rubeus*','sharphound*','bloodhound*','winpeas*','procdump*','goosedesktop*')
     $mediaExt = @('.mp3','.mp4','.m4a','.m4v','.flac','.wav','.wma','.aac','.ogg','.oga','.avi','.mkv','.mov','.wmv','.flv','.mpg','.mpeg','.webm','.3gp','.mid','.midi','.aiff','.swf')
     $archiveExt = @('.zip','.rar','.7z','.tar','.gz','.tgz','.bz2','.iso','.deb')
@@ -3955,6 +5284,7 @@ if (Confirm-Prompt "Kill backdoor processes, uninstall prohibited software/Appx,
                     $ext = [System.IO.Path]::GetExtension($f).ToLowerInvariant()
                     $reason = $null
                     if ($toolNames -contains $leaf.ToLowerInvariant()) { $reason = 'netcat binary' }
+                    elseif ($catFiles.ContainsKey($leaf.ToLowerInvariant()) -and $f -notmatch '(?i)^[A-Z]:\\Windows\\(?!Temp\\)') { $reason = $catFiles[$leaf.ToLowerInvariant()] }
                     else { foreach ($tp in $toolPatterns) { if ($leaf -like $tp) { $reason = "hacking-tool file ($tp)"; break } } }
                     if (-not $reason -and ($mediaExt -contains $ext) -and $f -notmatch $mediaSkip) { $reason = 'media file' }
                     if ($reason) {
@@ -4980,7 +6310,7 @@ $script:Review = 0
 $script:Tmp = Join-Path $env:TEMP ('cpupd' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $script:Tmp -Force | Out-Null
 function L($m) { "$((Get-Date).ToString('s')) $m" | Out-File -FilePath $log -Append -Encoding ASCII }
-function Invoke-Tool([string]$What, [string]$Exe, [string]$Arguments, [int]$Minutes) {
+function Invoke-Tool([string]$What, [string]$Exe, [string]$Arguments, [int]$Minutes, [int]$Again = 15) {
     # Runs a program, copies its messages to the log and returns its exit code.
     L "--- $What"
     $o = Join-Path $script:Tmp ([guid]::NewGuid().ToString('N') + '.txt')
@@ -4989,13 +6319,45 @@ function Invoke-Tool([string]$What, [string]$Exe, [string]$Arguments, [int]$Minu
     [void]$p.WaitForExit()
     $lines = @(Get-Content -LiteralPath $o -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { ("$_" -split "`r")[-1] -replace '[^\x20-\x7e]', '' } | Where-Object { $_ -match '[A-Za-z0-9]{2}' -and $_ -notmatch '^\s*[\d.]+ [KMG]B' })
     foreach ($ln in @($lines | Select-Object -First 150)) { L "    $($ln.TrimEnd())" }
+    if ($p.ExitCode -eq 1618 -and $Again -gt 0) { L 'Another installation is running, next try in a minute'; Start-Sleep -Seconds 60; return (Invoke-Tool $What $Exe $Arguments $Minutes ($Again - 1)) }
     return $p.ExitCode
 }
 function Get-Installed {
     @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
         Where-Object { $_.DisplayName -and -not $_.SystemComponent -and -not $_.ParentKeyName })
 }
+function Get-Label($a) { if ("$($a.DisplayVersion)" -and "$($a.DisplayName)".Contains("$($a.DisplayVersion)")) { "$($a.DisplayName)" } else { "$($a.DisplayName) $($a.DisplayVersion)" } }
+function Get-Room { try { (New-Object System.IO.DriveInfo 'C').AvailableFreeSpace / 1GB } catch { 99 } }
+function Test-Maker([string]$File, [string]$By) {
+    $s = Get-AuthenticodeSignature -LiteralPath $File
+    return ("$($s.Status)" -eq 'Valid' -and "$($s.SignerCertificate.Subject)" -match "(?i)(^|[,\s])(CN|O)=`"?($By)`"?\s*(,|$)")
+}
+function Find-Winget {
+    # The first winget that really starts: on some images it is there but does not work
+    $all = @(Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+    if (Test-Path -LiteralPath "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe") { $all += "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe" }
+    $all += @(Get-Item "$env:ProgramFiles\WindowsApps\Microsoft.DesktopAppInstaller_*_*__8wekyb3d8bbwe\winget.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -ExpandProperty FullName)
+    foreach ($w in @($all | Select-Object -Unique)) { if ($w -and (Invoke-Tool "winget: does it start? ($w)" $w '--version' 2) -eq 0) { return $w } }
+}
+function Get-Page([string]$Url) { try { return "$((Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop).Content)" } catch { return '' } }
+function Get-GitHubFile([string]$Repo, [string]$Rx) {
+    # Also keeps the checksum of the file, for programs whose maker does not sign them
+    $script:Digest = ''
+    try {
+        $f = @((Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop).assets | Where-Object { $_.name -match $Rx } | Select-Object -First 1)[0]
+        $script:Digest = "$($f.digest)" -replace '^sha256:', ''
+        return "$($f.browser_download_url)"
+    } catch { return '' }
+}
+function Get-Newest([string]$Page, [string]$Rx) { @([regex]::Matches($Page, $Rx) | ForEach-Object { $_.Groups[1].Value } | Sort-Object { try { [version]$_ } catch { [version]'0.0' } } | Select-Object -Last 1)[0] }
+function Get-Mozilla([string]$Product, $App) {
+    $lang = if ($App.DisplayName -match '\((?:x64|x86|ARM64|AArch64)\s+([a-zA-Z-]+)\)') { $Matches[1] } else { 'en-US' }
+    if ($Product -eq 'firefox' -and $App.DisplayName -match 'ESR') { $Product = 'firefox-esr' }
+    $os = if ("$($App.InstallLocation)" -match '\(x86\)' -or -not [Environment]::Is64BitOperatingSystem) { 'win' } else { 'win64' }
+    return "https://download.mozilla.org/?product=$Product-latest-ssl&os=$os&lang=$lang"
+}
 L 'CP_ALL_APPS_STARTED'
+if (Get-Command Update-MpSignature -ErrorAction SilentlyContinue) { try { Update-MpSignature -ErrorAction Stop; L 'Microsoft Defender knows the newest viruses' } catch { L "Microsoft Defender: $($_.Exception.Message)" } }
 
 # 1. The quick browser updates may still be running
 $quick = 'C:\CP-Notes\app-updates.log'
@@ -5007,14 +6369,35 @@ for ($i = 0; $i -lt 60; $i++) {
 }
 
 # 2. winget (part of Windows 10/11 and Server 2025)
-$winget = Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+$winget = Find-Winget
 if (-not $winget) {
-    try { Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop; Start-Sleep -Seconds 5 } catch {}
-    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+    try { Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Stop; Start-Sleep -Seconds 5; $winget = Find-Winget } catch {}
 }
-if (-not $winget) {
-    $winget = @(Get-Item "$env:ProgramFiles\WindowsApps\Microsoft.DesktopAppInstaller_*_*__8wekyb3d8bbwe\winget.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 -ExpandProperty FullName)[0]
+if (-not $winget -and [Environment]::OSVersion.Version.Build -ge 17763) {
+    # Older images and Server 2019/2022 come without a working winget. With it every program can be updated, not only the ones in step 7.
+    try {
+        $repo = 'microsoft/winget-cli'; $wd = Join-Path $script:Tmp 'winget'
+        $url = Get-GitHubFile $repo '^Microsoft\.DesktopAppInstaller_8wekyb3d8bbwe\.msixbundle$'
+        if (-not $url) { throw 'the download page does not answer' }
+        if ((Get-Room) -lt 6) { throw 'less than 6 GB free on drive C' }
+        L 'winget is missing here: fetching it from Microsoft (about 320 MB)...'
+        New-Item -ItemType Directory -Path $wd -Force | Out-Null
+        Invoke-WebRequest -Uri $url -OutFile "$wd\winget.msixbundle" -UseBasicParsing -TimeoutSec 900 -ErrorAction Stop
+        Invoke-WebRequest -Uri (Get-GitHubFile $repo '^DesktopAppInstaller_Dependencies\.zip$') -OutFile "$wd\parts.zip" -UseBasicParsing -TimeoutSec 900 -ErrorAction Stop
+        Invoke-WebRequest -Uri (Get-GitHubFile $repo '_License1\.xml$') -OutFile "$wd\license.xml" -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+        Expand-Archive -LiteralPath "$wd\parts.zip" -DestinationPath "$wd\parts" -Force -ErrorAction Stop
+        $arch = switch ($env:PROCESSOR_ARCHITECTURE) { 'ARM64' { 'arm64' } 'x86' { 'x86' } default { 'x64' } }
+        $parts = @(Get-ChildItem -LiteralPath "$wd\parts\$arch" -File -ErrorAction Stop | Select-Object -ExpandProperty FullName)
+        foreach ($f in @("$wd\winget.msixbundle") + $parts) { if (-not (Test-Maker $f 'Microsoft Corporation')) { throw "$(Split-Path $f -Leaf) is not signed by Microsoft" } }
+        # Servers want the license, which only the installation for all users takes
+        try { Add-AppxProvisionedPackage -Online -PackagePath "$wd\winget.msixbundle" -DependencyPackagePath $parts -LicensePath "$wd\license.xml" -ErrorAction Stop | Out-Null } catch { L "winget for all users: $($_.Exception.Message)" }
+        Add-AppxPackage -Path "$wd\winget.msixbundle" -DependencyPath $parts -ErrorAction Stop
+        Start-Sleep -Seconds 5
+        $winget = Find-Winget
+        if ($winget) { L 'winget is ready' } else { throw 'it does not start on this Windows' }
+    } catch { L "winget could not be added: $($_.Exception.Message)" }
 }
+
 $managed = $false
 if ($winget) {
     $okCodes = @(0, -1978335189, -1978335188)
@@ -5024,6 +6407,7 @@ if ($winget) {
     $rc = Invoke-Tool 'winget: updating every program' $winget $full 60
     if ($rc -eq -1978335230) { $rc = Invoke-Tool 'winget (older version): updating every program' $winget 'upgrade --all --silent --accept-package-agreements --accept-source-agreements' 60 }
     elseif ($rc -notin $okCodes -and $rc -ne 9998) { L "winget ended with code $rc, second try"; $rc = Invoke-Tool 'winget: second round' $winget $full 40 }
+    [void](Invoke-Tool 'winget: programs that still wait for an update (none is best)' $winget 'upgrade --include-unknown --disable-interactivity --accept-source-agreements' 5)
     if ($rc -in $okCodes) { $managed = $true } else { L "winget could not update every program (code $rc)"; if ($rc -lt 9998) { $managed = $true }; $script:Review++ }
 }
 
@@ -5056,30 +6440,23 @@ foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object 
     try { if ("$($t.State)" -eq 'Disabled') { $t | Enable-ScheduledTask -ErrorAction Stop | Out-Null }; $t | Start-ScheduledTask -ErrorAction Stop; L "Started the updater '$($t.TaskName)'" } catch {}
 }
 
-# 7. No winget and no Chocolatey (Server 2016-2022): fetch the current installer of the programs that are installed,
-#    from the maker's own server, and run it only when the maker's signature is valid.
-function Get-Label($a) { if ("$($a.DisplayVersion)" -and "$($a.DisplayName)".Contains("$($a.DisplayVersion)")) { "$($a.DisplayName)" } else { "$($a.DisplayName) $($a.DisplayVersion)" } }
-function Get-Page([string]$Url) { try { return "$((Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop).Content)" } catch { return '' } }
-function Get-GitHubFile([string]$Repo, [string]$Rx) {
-    try { return "$(@((Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop).assets | Where-Object { $_.name -match $Rx } | Select-Object -First 1 -ExpandProperty browser_download_url)[0])" } catch { return '' }
-}
-function Get-Newest([string]$Page, [string]$Rx) { @([regex]::Matches($Page, $Rx) | ForEach-Object { $_.Groups[1].Value } | Sort-Object { try { [version]$_ } catch { [version]'0.0' } } | Select-Object -Last 1)[0] }
-function Get-Mozilla([string]$Product, $App) {
-    $lang = if ($App.DisplayName -match '\((?:x64|x86|ARM64|AArch64)\s+([a-zA-Z-]+)\)') { $Matches[1] } else { 'en-US' }
-    if ($Product -eq 'firefox' -and $App.DisplayName -match 'ESR') { $Product = 'firefox-esr' }
-    $os = if ("$($App.InstallLocation)" -match '\(x86\)' -or -not [Environment]::Is64BitOperatingSystem) { 'win' } else { 'win64' }
-    return "https://download.mozilla.org/?product=$Product-latest-ssl&os=$os&lang=$lang"
-}
+# 7. No winget and no Chocolatey (Server 2016, or no way to add winget): fetch the current installer of the installed programs,
+#    from the maker's own server, and run it only when the maker's signature (By) or the published checksum fits.
 $direct = @(
-    @{ Rx = '^Mozilla Firefox'; By = 'Mozilla Corporation'; Args = '/S'; Ext = 'exe'; Url = { param($a) Get-Mozilla 'firefox' $a } }
-    @{ Rx = '^Mozilla Thunderbird'; By = 'Mozilla Corporation'; Args = '/S'; Ext = 'exe'; Url = { param($a) Get-Mozilla 'thunderbird' $a } }
-    @{ Rx = '^Google Chrome$'; By = 'Google LLC'; Args = ''; Ext = 'msi'; Url = { param($a) if ("$($a.InstallLocation)" -match '\(x86\)' -and -not [Environment]::Is64BitOperatingSystem) { 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise.msi' } else { 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi' } } }
-    @{ Rx = '^Notepad\+\+'; By = 'Notepad\+\+|Don Ho'; Args = '/S'; Ext = 'exe'; Url = { param($a) if ($a.DisplayName -match '64') { Get-GitHubFile 'notepad-plus-plus/notepad-plus-plus' 'Installer\.x64\.exe$' } else { Get-GitHubFile 'notepad-plus-plus/notepad-plus-plus' 'Installer\.exe$' } } }
-    @{ Rx = '^Git( version.*)?$'; By = 'Johannes Schindelin'; Args = '/VERYSILENT /NORESTART /NOCANCEL /SP-'; Ext = 'exe'; Url = { param($a) Get-GitHubFile 'git-for-windows/git' '^Git-[\d.]+-64-bit\.exe$' } }
-    @{ Rx = '^VLC media player'; By = 'VideoLAN'; Args = '/S'; Ext = 'exe'; Url = { param($a) $v = Get-Newest (Get-Page 'https://download.videolan.org/pub/videolan/vlc/last/win64/') 'vlc-([\d.]+)-win64\.exe"'; if ($v) { "https://download.videolan.org/pub/videolan/vlc/last/win64/vlc-$v-win64.exe" } } }
-    @{ Rx = '^PuTTY'; By = 'Simon Tatham'; Args = ''; Ext = 'msi'; Url = { param($a) $v = Get-Newest (Get-Page 'https://the.earth.li/~sgtatham/putty/latest/w64/') 'putty-64bit-([\d.]+)-installer\.msi'; if ($v) { "https://the.earth.li/~sgtatham/putty/latest/w64/putty-64bit-$v-installer.msi" } } }
-    @{ Rx = '^LibreOffice \d'; By = 'The Document Foundation'; Args = ''; Ext = 'msi'; Url = { param($a) $v = Get-Newest (Get-Page 'https://download.documentfoundation.org/libreoffice/stable/') 'href="([\d.]+)/"'; if ($v) { "https://download.documentfoundation.org/libreoffice/stable/$v/win/x86_64/LibreOffice_${v}_Win_x86-64.msi" } } }
-    @{ Rx = '^Microsoft Visual Studio Code$'; By = 'Microsoft Corporation'; Args = '/VERYSILENT /NORESTART /MERGETASKS=!runcode'; Ext = 'exe'; Url = { param($a) 'https://update.code.visualstudio.com/latest/win32-x64/stable' } }
+    @{ Rx = '^Mozilla Firefox'; By = 'Mozilla Corporation'; Args = '/S'; Url = { param($a) Get-Mozilla 'firefox' $a } }
+    @{ Rx = '^Mozilla Thunderbird'; By = 'Mozilla Corporation'; Args = '/S'; Url = { param($a) Get-Mozilla 'thunderbird' $a } }
+    @{ Rx = '^Google Chrome$'; By = 'Google LLC'; Args = ''; Url = { param($a) if ("$($a.InstallLocation)" -match '\(x86\)' -and -not [Environment]::Is64BitOperatingSystem) { 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise.msi' } else { 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi' } } }
+    @{ Rx = '^Notepad\+\+'; By = 'Notepad\+\+|Don Ho'; Args = '/S'; Url = { param($a) if ($a.DisplayName -match '64') { Get-GitHubFile 'notepad-plus-plus/notepad-plus-plus' 'Installer\.x64\.exe$' } else { Get-GitHubFile 'notepad-plus-plus/notepad-plus-plus' 'Installer\.exe$' } } }
+    @{ Rx = '^Git( version.*)?$'; By = 'Johannes Schindelin'; Args = '/VERYSILENT /NORESTART /NOCANCEL /SP-'; Url = { param($a) Get-GitHubFile 'git-for-windows/git' '^Git-[\d.]+-64-bit\.exe$' } }
+    @{ Rx = '^VLC media player'; By = 'VideoLAN'; Args = '/S'; Url = { param($a) $v = Get-Newest (Get-Page 'https://download.videolan.org/pub/videolan/vlc/last/win64/') 'vlc-([\d.]+)-win64\.exe"'; if ($v) { "https://download.videolan.org/pub/videolan/vlc/last/win64/vlc-$v-win64.exe" } } }
+    @{ Rx = '^PuTTY'; By = 'Simon Tatham'; Args = ''; Url = { param($a) $v = Get-Newest (Get-Page 'https://the.earth.li/~sgtatham/putty/latest/w64/') 'putty-64bit-([\d.]+)-installer\.msi'; if ($v) { "https://the.earth.li/~sgtatham/putty/latest/w64/putty-64bit-$v-installer.msi" } } }
+    @{ Rx = '^LibreOffice \d'; By = 'The Document Foundation'; Args = ''; Url = { param($a) $v = Get-Newest (Get-Page 'https://download.documentfoundation.org/libreoffice/stable/') 'href="([\d.]+)/"'; if ($v) { "https://download.documentfoundation.org/libreoffice/stable/$v/win/x86_64/LibreOffice_${v}_Win_x86-64.msi" } } }
+    @{ Rx = '^Microsoft Visual Studio Code$'; By = 'Microsoft Corporation'; Args = '/VERYSILENT /NORESTART /MERGETASKS=!runcode'; Url = { param($a) 'https://update.code.visualstudio.com/latest/win32-x64/stable' } }
+    @{ Rx = '^7-Zip'; Args = '/S'; Url = { param($a) $x = if ($a.DisplayName -match 'x64') { '-x64' } else { '' }; $e = if ($a.DisplayName -match 'edition') { 'msi' } else { 'exe' }; Get-GitHubFile 'ip7z/7zip' "^7z\d+$x\.$e$" } }
+    @{ Rx = '^WinMerge [\d.]+ x64'; Args = '/VERYSILENT /NORESTART /SP-'; Url = { param($a) Get-GitHubFile 'WinMerge/winmerge' '^WinMerge-[\d.]+-x64-Setup\.exe$' } }
+    @{ Rx = '^WinRAR [\d.]+ \(64-bit\)'; By = 'win\.rar GmbH'; Args = '/S'; Url = { param($a) $v = Get-Newest (Get-Page 'https://www.rarlab.com/download.htm') 'winrar-x64-(\d+)\.exe'; if ($v) { "https://www.rarlab.com/rar/winrar-x64-$v.exe" } } }
+    @{ Rx = '^Wireshark [\d.]+ (x64|64-bit)'; By = 'Wireshark Foundation'; Args = '/S'; Url = { param($a) 'https://www.wireshark.org/download/win64/Wireshark-latest-x64.exe' } }
+    @{ Rx = '^Node\.js$'; By = 'OpenJS Foundation'; Url = { param($a) $u = "https://nodejs.org/dist/latest-v$(("$($a.DisplayVersion)" -split '\.')[0]).x/"; $v = Get-Newest (Get-Page $u) 'node-v([\d.]+)-x64\.msi'; if ($v) { "${u}node-v$v-x64.msi" } } }
 )
 $byHand = @()
 if (-not $managed) {
@@ -5092,14 +6469,14 @@ if (-not $managed) {
         $seen[$d.Rx] = $true
         $url = "$(& $d.Url $a)"
         if ($url -notmatch '^https://') { L "$($a.DisplayName): the current version was not found"; $byHand += (Get-Label $a); continue }
-        $free = 99; try { $free = (New-Object System.IO.DriveInfo 'C').AvailableFreeSpace / 1GB } catch {}
-        if ($free -lt 4) { L 'Less than 4 GB free on drive C, stopping here'; $script:Review++; break }
-        $f = Join-Path $script:Tmp ([guid]::NewGuid().ToString('N') + '.' + $d.Ext)
+        if ((Get-Room) -lt 4) { L 'Less than 4 GB free on drive C, stopping here'; $script:Review++; break }
+        $ext = if ($url -match '\.msi$') { 'msi' } else { 'exe' }
+        $f = Join-Path $script:Tmp ([guid]::NewGuid().ToString('N') + ".$ext")
         try {
             Invoke-WebRequest -Uri $url -OutFile $f -UseBasicParsing -TimeoutSec 600 -ErrorAction Stop
-            $sig = Get-AuthenticodeSignature -LiteralPath $f
-            if ("$($sig.Status)" -ne 'Valid' -or "$($sig.SignerCertificate.Subject)" -notmatch "(?i)(^|[,\s])(CN|O)=`"?($($d.By))`"?\s*(,|$)") { L "$($a.DisplayName): the download is not signed by its maker, not installed"; $byHand += (Get-Label $a); continue }
-            if ($d.Ext -eq 'exe') {
+            $real = if ($d.By) { Test-Maker $f $d.By } else { $script:Digest -and (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -eq $script:Digest }
+            if (-not $real) { L "$($a.DisplayName): the download is not signed by its maker or damaged, not installed"; $byHand += (Get-Label $a); continue }
+            if ($ext -eq 'exe') {
                 $nv = $null; $ov = $null
                 try { $nv = [version]((Get-Item -LiteralPath $f).VersionInfo.ProductVersion -replace '[^\d.].*$', ''); $ov = [version]("$($a.DisplayVersion)" -replace '[^\d.].*$', '') } catch {}
                 if ($nv -and $ov -and $nv -le $ov) { L "$($a.DisplayName) is up to date"; continue }
@@ -5129,6 +6506,15 @@ if ($script:Review -eq 0) { L 'CP_ALL_APPS_DONE' } else { L 'CP_ALL_APPS_REVIEW'
             [void]$p.WaitForExit(3600000)
         }
     } catch { Warn "Could not start the update of all programs: $($_.Exception.Message)" }
+}
+
+function Start-CpWindowsUpdate {
+    # Last of all: Windows cannot install updates while features are removed, and the safety check has repaired the services by now.
+    if (-not (Get-CpxVar 'CpWuReady' $false)) { return }
+    try {
+        Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', 'C:\CP-Notes\wu-install.ps1') -WindowStyle Hidden -ErrorAction Stop | Out-Null
+        Info 'Windows Update started in the background; it goes on by itself after a restart (log: C:\CP-Notes\wu-install.log)'
+    } catch { Warn "Could not start the Windows updates: $($_.Exception.Message)" }
 }
 
 # ---------------------------------------------------------------------
@@ -5325,6 +6711,21 @@ function Invoke-CpxSafetyCheck {
                 Add-CpxSafe (@(Get-LocalGroupMember -Group $admGroup.Name -ErrorAction SilentlyContinue | Where-Object { ("$($_.Name)" -split '\\')[-1] -ieq $me }).Count -gt 0) "no administrator could log in any more, $me is an administrator again"
             }
         } catch { Warn "VM safety step 5 (administrators) error: $($_.Exception.Message)" }
+    }
+    else {
+        try {
+            # On a domain controller the person at the keyboard has a domain account
+            $me = "$env:USERNAME"
+            $mine = Get-ADUser -Identity $me -Properties LockedOut -ErrorAction Stop
+            if (-not $mine.Enabled) { Enable-ADAccount -Identity $me -ErrorAction SilentlyContinue; Add-CpxSafe ([bool](Get-ADUser -Identity $me -ErrorAction SilentlyContinue).Enabled) "your own domain account $me was switched off" }
+            if ($mine.LockedOut) { Unlock-ADAccount -Identity $me -ErrorAction SilentlyContinue }
+            $da = "$((Get-ADDomain -ErrorAction Stop).DomainSID.Value)-512"
+            $live = { @(Get-ADGroupMember -Identity $da -Recursive -ErrorAction Stop | Where-Object { "$($_.objectClass)" -eq 'user' } | Where-Object { (Get-ADUser -Identity $_.SamAccountName -ErrorAction SilentlyContinue).Enabled }).Count -gt 0 }
+            if (-not (& $live)) {
+                Add-ADGroupMember -Identity $da -Members $me -ErrorAction SilentlyContinue
+                Add-CpxSafe (& $live) "no domain administrator could log in any more, $me is one again"
+            }
+        } catch { Warn "VM safety step 5 (domain administrators) error: $($_.Exception.Message)" }
     }
 
     # 6. Network: programs may go out, TCP/IP is on, gateway and DNS server are still there
@@ -6824,6 +8225,7 @@ $script:CpxWebShellLeft = @()
         }
         if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration') { $cpxOfficeVers += '16.0' }
         $cpxOfficeVers = @($cpxOfficeVers | Select-Object -Unique)
+        $script:CpxOfficeVers = $cpxOfficeVers
         if ($cpxOfficeVers.Count -gt 0) { Info "EXT: Microsoft Office detected ($($cpxOfficeVers -join ', ')) - macro security will be set for every profile" }
     } catch {}
 
@@ -8434,6 +9836,11 @@ function Invoke-CpxPackHealth {
     if (Get-Command Invoke-Cpx6Health -ErrorAction SilentlyContinue) { Invoke-Cpx6Health }
     if (Get-Command Invoke-Cpx7Health -ErrorAction SilentlyContinue) { Invoke-Cpx7Health }
     if (Get-Command Invoke-Cpx8Health -ErrorAction SilentlyContinue) { Invoke-Cpx8Health }
+    if (Get-Command Invoke-Cpx9Health -ErrorAction SilentlyContinue) { Invoke-Cpx9Health }
+    if (Get-Command Invoke-Cpx10Health -ErrorAction SilentlyContinue) { Invoke-Cpx10Health }
+    if (Get-Command Invoke-Cpx11Health -ErrorAction SilentlyContinue) { Invoke-Cpx11Health }
+    if (Get-Command Invoke-Cpx12Health -ErrorAction SilentlyContinue) { Invoke-Cpx12Health }
+    if (Get-Command Invoke-Cpx13Health -ErrorAction SilentlyContinue) { Invoke-Cpx13Health }
     if (-not $script:Cpx2Ran) { return }
     Test-CpxAdminPolicies
     $guest501 = $null
@@ -8810,7 +10217,7 @@ function Test-Cpx2PeHeader([string]$FilePath) {
         foreach ($pi in @('C:\xampp\php\php.ini', 'C:\php\php.ini') + @(Get-ChildItem 'C:\wamp*\bin\php\*\php.ini', 'C:\wamp*\bin\php\*\phpForApache.ini', 'C:\Program Files*\PHP\php.ini', 'C:\Program Files*\PHP\*\php.ini', 'C:\tools\php*\php.ini', 'C:\php*\php.ini' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName } | Select-Object -Unique)) {
             if (-not (Test-Path -LiteralPath $pi)) { continue }
             $pInfo = Read-CpxText $pi; $pt = $pInfo.Text
-            foreach ($kv in @(@('expose_php', 'Off'), @('allow_url_include', 'Off'), @('allow_url_fopen', 'Off'), @('display_errors', 'Off'), @('display_startup_errors', 'Off'), @('log_errors', 'On'), @('session.cookie_httponly', '1'), @('session.use_strict_mode', '1'), @('session.use_only_cookies', '1'))) {
+            foreach ($kv in @(@('expose_php', 'Off'), @('allow_url_include', 'Off'), @('allow_url_fopen', 'Off'), @('display_errors', 'Off'), @('display_startup_errors', 'Off'), @('log_errors', 'On'), @('session.cookie_httponly', '1'), @('session.use_strict_mode', '1'), @('session.use_only_cookies', '1'), @('session.use_trans_sid', '0'), @('session.cookie_samesite', 'Lax'), @('enable_dl', 'Off'), @('html_errors', 'Off'), @('zend.exception_ignore_args', 'On'), @('mysqli.allow_local_infile', 'Off'))) {
                 if ($pt -match ('(?im)^[ \t]*;?[ \t]*' + [regex]::Escape($kv[0]) + '\s*=')) {
                     $pt = [regex]::Replace($pt, ('(?im)^[ \t]*;?[ \t]*' + [regex]::Escape($kv[0]) + '\s*=[^\r\n]*'), "$($kv[0]) = $($kv[1])")
                 } else {
@@ -9126,14 +10533,14 @@ function Test-Cpx2PeHeader([string]$FilePath) {
 
         # Session Manager extra execute values & .NET profiling hijack env vars.
         $sm2 = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
-        foreach ($sv in @('SetupExecute', 'S0InitialCommand', 'Execute')) {
+        foreach ($sv in @('SetupExecute', 'S0InitialCommand', 'Execute', 'PlatformExecute')) {
             $txt = "$(@(Get-CpxRegValue $sm2 $sv) -join ' ')".Trim()
             # Windows Update and disk checks use these values too; removing theirs would break the next start.
             if (-not $txt -or $txt -match '(?i)(poqexec|pending\.xml|autochk|autoconv|autofmt|setupcl|smss|WinSxS|bootdelete)' -or (Test-CpxKeepSoftware $txt)) { continue }
             if ($c2Agg -and $sv -ne 'S0InitialCommand') { Remove-CpxRegValue $sm2 $sv 'Persistence2' }
             else { Add-CpxTodo "This runs before Windows starts (Session Manager $sv): $txt - remove it if you do not know it." }
         }
-        foreach ($evName in @('COR_ENABLE_PROFILING', 'COR_PROFILER', 'COR_PROFILER_PATH', 'DOTNET_STARTUP_HOOKS')) {
+        foreach ($evName in @('COR_ENABLE_PROFILING', 'COR_PROFILER', 'COR_PROFILER_PATH', 'DOTNET_STARTUP_HOOKS', 'APPDOMAIN_MANAGER_ASM', 'APPDOMAIN_MANAGER_TYPE')) {
             $ek = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
             $ev = Get-CpxRegValue $ek $evName
             if ($null -ne $ev -and "$ev" -ne '') {
@@ -9219,7 +10626,7 @@ function Test-Cpx2PeHeader([string]$FilePath) {
         # User-hive COM hijacks (TreatAs / ScriptletURL / unsigned InprocServer32) + .NET env vars.
         Invoke-UserHives -Action {
             param($root, $sid)
-            foreach ($evName in @('COR_ENABLE_PROFILING', 'COR_PROFILER', 'DOTNET_STARTUP_HOOKS')) {
+            foreach ($evName in @('COR_ENABLE_PROFILING', 'COR_PROFILER', 'DOTNET_STARTUP_HOOKS', 'APPDOMAIN_MANAGER_ASM', 'APPDOMAIN_MANAGER_TYPE')) {
                 if ($null -ne (Get-CpxRegValue "$root\Environment" $evName)) {
                     if ($c2Agg) { Remove-CpxRegValue "$root\Environment" $evName 'Persistence2' }
                 }
@@ -9425,7 +10832,7 @@ function Test-Cpx2PeHeader([string]$FilePath) {
     try {
         # Files that may hold passwords or keys. Copies of the Windows password database are moved away, the rest is listed once.
         $credRoots = @("$env:SystemDrive\Users", "$env:SystemDrive\Temp", "$env:SystemDrive\PerfLogs", "$env:ProgramData")
-        $credRx = '(?i)^(SAM\.(bak|old|save)|SYSTEM\.(bak|old|save)|NTDS\.dit|sitemanager\.xml|recentservers\.xml|id_rsa|id_ed25519|id_ecdsa|id_dsa|(pass(word|wd)?s?|creds?|credentials|logins?)\.(txt|csv|docx?|xlsx?|rtf)|\.git-credentials|\.pypirc|_netrc|winscp\.ini|.*\.(kdbx?|ppk|pfx|p12|jks|ovpn))$'
+        $credRx = '(?i)^(SAM\.(bak|old|save)|SYSTEM\.(bak|old|save)|NTDS\.dit|sitemanager\.xml|recentservers\.xml|id_rsa|id_ed25519|id_ecdsa|id_dsa|(pass(word|wd)?s?|creds?|credentials|logins?)\.(txt|csv|docx?|xlsx?|rtf)|\.git-credentials|\.pypirc|_netrc|winscp\.ini|confCons\.xml|.*\.rdg|.*\.(kdbx?|ppk|pfx|p12|jks|ovpn))$'
         foreach ($cr in $credRoots) {
             if (-not (Test-Path -LiteralPath $cr)) { continue }
             foreach ($cf in @(Get-CpxDeepFiles $cr | Where-Object { $_.Name -match $credRx })) {
@@ -10123,7 +11530,7 @@ $script:Cpx3Surface = 'C:\CP-Notes\cpx3-surface.txt'
                 $dn = "$(Get-CpxRegValue "$root\Software\Microsoft\Windows\CurrentVersion\Uninstall\$ap" 'DisplayName')".Trim()
                 if (-not $dn -or (Test-CpxKeepSoftware $dn)) { continue }
                 $uaKey = "$root\Software\Microsoft\Windows\CurrentVersion\Uninstall\$ap"
-                if ($dn -match '(?i)(Discord|Telegram|Spotify|Steam|Epic Games|Minecraft|Roblox|qBittorrent|uTorrent|BitTorrent|Deluge|Transmission|Tor Browser|TeamViewer|AnyDesk|RustDesk|\bNmap|Zenmap|Wireshark|Hashcat|John the Ripper|Metasploit|Burp Suite|Fiddler|Cheat Engine|Process Hacker|xmrig|NiceHash|Opera GX|\bTor\b|Popcorn Time|Medal|Battle\.net|LimeWire)') {
+                if ($dn -match '(?i)(Discord|Telegram|Spotify|Steam|Epic Games|Minecraft|Roblox|qBittorrent|uTorrent|BitTorrent|Deluge|Transmission|Tor Browser|TeamViewer|AnyDesk|RustDesk|\bNmap|Zenmap|Wireshark|Hashcat|John the Ripper|Metasploit|Burp Suite|Fiddler|Cheat Engine|Process Hacker|xmrig|NiceHash|Opera GX|\bTor\b|Popcorn Time|Medal|Battle\.net|LimeWire)' -or (Test-CpxNameList $dn (Get-CpxCatalogNames $script:CpxKeepSw) 'catalog')) {
                     # Its own uninstaller needs that user to be logged on, so the program folder is moved away instead.
                     $uaDir = "$(Get-CpxRegValue $uaKey 'InstallLocation')".Trim().Trim('"').TrimEnd('\')
                     if (-not $uaDir) {
@@ -10845,6 +12252,18 @@ $script:Cpx5Report = 'C:\CP-Notes\cpx5-recent-and-policy.txt'
             @{ Glob = @('C:\Program Files\MongoDB\Server\*\bin\mongod.cfg'); Port = '27017'; Name = 'MongoDB'; Rx = '(?im)^([ \t]*bindIp:[ \t]*)[^\r\n]*(0\.0\.0\.0|::(?!1))[^\r\n]*'; To = '${1}127.0.0.1'; Svc = '(?i)^MongoDB' },
             @{ Glob = @('C:\Program Files\GrafanaLabs\grafana\conf\*.ini'); Port = ''; Name = 'Grafana sign-up'; Rx = '(?im)^([ \t]*allow_sign_up[ \t]*=[ \t]*)true'; To = '${1}false'; Svc = '(?i)^Grafana' },
             @{ Glob = @('C:\Program Files\GrafanaLabs\grafana\conf\*.ini'); Port = ''; Name = 'Grafana anonymous'; Rx = '(?ims)^(\[auth\.anonymous\][^\[]*?^[ \t]*enabled[ \t]*=[ \t]*)true'; To = '${1}false'; Svc = '(?i)^Grafana' },
+            @{ Glob = @('C:\Squid\etc\squid.conf', 'C:\Program Files*\Squid\etc\squid.conf'); Port = ''; Name = 'Squid open to everybody'; Rx = '(?im)^([ \t]*http_access[ \t]+)allow([ \t]+all\b)'; To = '${1}deny${2}'; Svc = '(?i)^squid' },
+            @{ Glob = @('C:\Program Files*\ISC BIND 9\etc\named.conf*', 'C:\named\etc\named.conf*', 'C:\BIND*\etc\named.conf*'); Port = ''; Name = 'BIND copies of a zone, changes from outside'; Rx = '(?i)\b(allow-(?:transfer|update)\s*\{)\s*any\s*;'; To = '${1} none;'; Svc = '(?i)^(named|ISC BIND)' },
+            @{ Glob = @('C:\Program Files*\ISC BIND 9\etc\named.conf*', 'C:\named\etc\named.conf*', 'C:\BIND*\etc\named.conf*'); Port = ''; Name = 'BIND lookups for strangers'; Rx = '(?i)\b(allow-(?:recursion|query-cache)\s*\{)\s*any\s*;'; To = '${1} localhost; localnets;'; Svc = '(?i)^(named|ISC BIND)' },
+            @{ Glob = @('C:\Repositories\*\conf\svnserve.conf', 'C:\svn*\conf\svnserve.conf', 'C:\svn*\*\conf\svnserve.conf', 'C:\repos*\*\conf\svnserve.conf', 'C:\Program Files*\*svn*\*\conf\svnserve.conf'); Port = ''; Name = 'Subversion without a password'; Rx = '(?im)^[ \t]*(?:#[ \t]*)?anon-access[ \t]*=[ \t]*(?:read|write)\b'; To = 'anon-access = none'; Svc = '(?i)svn' },
+            @{ Glob = @('C:\gitea*\custom\conf\app.ini', 'C:\gogs*\custom\conf\app.ini', 'C:\Program Files*\Gitea\custom\conf\app.ini', 'C:\ProgramData\Gitea\custom\conf\app.ini'); Port = ''; Name = 'Gitea sign-up, scripts of users, open setup page'; Rx = '(?im)^([ \t]*(?:DISABLE_REGISTRATION|DISABLE_GIT_HOOKS|INSTALL_LOCK)[ \t]*=[ \t]*)false'; To = '${1}true'; Svc = '(?i)^(gitea|gogs)' },
+            @{ Glob = @('C:\Program Files*\Zabbix Agent*\zabbix_agent*.conf', 'C:\zabbix*\*.conf', 'C:\zabbix*\conf\*.conf'); Port = ''; Name = 'Zabbix agent runs commands from outside'; Rx = '(?im)^([ \t]*(?:EnableRemoteCommands|UnsafeUserParameters)[ \t]*=[ \t]*)1'; To = '${1}0'; Svc = '(?i)^Zabbix Agent' },
+            @{ Glob = @('C:\Program Files*\Zabbix Agent*\zabbix_agent*.conf', 'C:\zabbix*\*.conf', 'C:\zabbix*\conf\*.conf'); Port = ''; Name = 'Zabbix agent runs programs from outside'; Rx = '(?im)^([ \t]*AllowKey[ \t]*=[ \t]*system\.run)'; To = '# ${1}'; Svc = '(?i)^Zabbix Agent' },
+            @{ Glob = @('C:\Program Files*\NSClient++\nsclient.ini'); Port = ''; Name = 'NSClient++ takes commands from outside'; Rx = '(?im)^([ \t]*(?:allow arguments|allow nasty characters|insecure)[ \t]*=[ \t]*)(?:true|1)\b'; To = '${1}false'; Svc = '(?i)^nscp' },
+            @{ Glob = @('C:\Program Files*\freeSSHd\FreeSSHDService.ini'); Port = '23'; Name = 'freeSSHd Telnet server'; Rx = '(?im)^([ \t]*TelnetRun[ \t]*=[ \t]*)1'; To = '${1}0'; Svc = '(?i)^freeSSHd' },
+            @{ Glob = @('C:\Program Files*\mosquitto\mosquitto.conf'); Port = ''; Name = 'Mosquitto without a password'; Rx = '(?im)^([ \t]*allow_anonymous[ \t]+)true'; To = '${1}false'; Svc = '(?i)^mosquitto' },
+            @{ Glob = @('C:\Users\*\AppData\Roaming\Everything\Everything.ini', 'C:\Program Files*\Everything\Everything.ini'); Port = ''; Name = 'Everything shows all files to the network'; Rx = '(?im)^([ \t]*(?:http|etp)_server_enabled[ \t]*=[ \t]*)1'; To = '${1}0'; Svc = '(?i)^Everything' },
+            @{ Glob = @('C:\Users\*\.jupyter\jupyter_*config.py'); Port = ''; Name = 'Jupyter without a password'; Rx = '(?im)^([ \t]*c\.\w+\.(?:(?:token|password)[ \t]*=[ \t]*u?(?:''''|"")|(?:disable_check_xsrf|allow_remote_access)[ \t]*=[ \t]*True))'; To = '# ${1}'; Svc = '' },
             @{ Glob = @('C:\xampp\phpMyAdmin\config.inc.php', 'C:\wamp*\apps\phpmyadmin*\config.inc.php', 'C:\inetpub\wwwroot\phpmyadmin*\config.inc.php'); Port = ''; Name = 'phpMyAdmin'; Rx = '(?im)^([^\r\n/#]*AllowNoPassword[^\r\n=]*=\s*)true'; To = '${1}false'; Svc = '' }
         )) {
             if ($ac.Port -and (Test-AllowedPortFilter -AllowedSpecs $c5AllowedPorts -LocalPort $ac.Port -Protocol 'TCP')) { continue }
@@ -10993,9 +12412,9 @@ function Protect-CpxSqlInstance([string]$Instance, $Conn) {
     # Options that run programs or reach other servers from inside a query.
     $want = [ordered]@{
         'xp_cmdshell' = 0; 'Ole Automation Procedures' = 0; 'Ad Hoc Distributed Queries' = 0; 'cross db ownership chaining' = 0
-        'remote admin connections' = 0; 'remote access' = 0; 'Database Mail XPs' = 0; 'default trace enabled' = 1; 'clr enabled' = 0
+        'remote admin connections' = 0; 'remote access' = 0; 'Database Mail XPs' = 0; 'default trace enabled' = 1; 'clr enabled' = 0; 'scan for startup procs' = 0; 'clr strict security' = 1
     }
-    if ($hasSsis) { $want.Remove('clr enabled') }
+    if ($hasSsis) { $want.Remove('clr enabled'); $want.Remove('scan for startup procs') }
     $cur = @{}
     foreach ($r in @(Invoke-CpxSql $Conn 'SELECT name, CAST(value AS int) AS v FROM sys.configurations')) { $cur["$($r.name)"] = [int]$r.v }
     $change = @($want.Keys | Where-Object { $cur.ContainsKey($_) -and $cur[$_] -ne $want[$_] })
@@ -11011,6 +12430,10 @@ function Protect-CpxSqlInstance([string]$Instance, $Conn) {
     # Logins: Windows password rules for every SQL login, and no "sa" unless a program is using it right now.
     foreach ($r in @(Invoke-CpxSql $Conn "SELECT name FROM sys.sql_logins WHERE is_policy_checked = 0 AND name NOT LIKE '##%'")) {
         try { [void](Invoke-CpxSql $Conn "ALTER LOGIN $(Format-CpxSqlName $r.name) WITH CHECK_POLICY = ON"); Add-CpxChange 'SQL6' "$who : password policy for login $($r.name)" 'off' 'on' } catch {}
+    }
+    # Passwords of database administrators run out like the ones of Windows
+    foreach ($r in @(Invoke-CpxSql $Conn "SELECT l.name FROM sys.sql_logins l WHERE l.is_expiration_checked = 0 AND l.principal_id > 1 AND IS_SRVROLEMEMBER('sysadmin', l.name) = 1 AND l.name NOT LIKE '##%'")) {
+        try { [void](Invoke-CpxSql $Conn "ALTER LOGIN $(Format-CpxSqlName $r.name) WITH CHECK_EXPIRATION = ON"); Add-CpxChange 'SQL10' "$who : password age for administrator $($r.name)" 'off' 'on' } catch {}
     }
     $sa = @(Invoke-CpxSql $Conn 'SELECT name, CAST(is_disabled AS int) AS off, (SELECT COUNT(*) FROM sys.dm_exec_sessions s WHERE s.is_user_process = 1 AND s.original_login_name = l.name) AS used FROM sys.sql_logins l WHERE principal_id = 1')
     if ($sa.Count -gt 0 -and [int]$sa[0].off -eq 0) {
@@ -11712,7 +13135,7 @@ $script:Cpx8GameDirs = @('Steam', 'Epic Games', 'Riot Games', 'Battle.net', 'Min
 function Test-Cpx8Bad([string]$Name, [string]$Publisher) {
     # A program from the prohibited list, or a game by its maker's name
     if (-not $Name -or (Test-CpxKeepSoftware $Name) -or $Name -match '(?i)CyberPatriot|\bCCS\b|CCSClient|VMware|VirtualBox|Hyper-V|Visual C\+\+|\.NET|Microsoft Edge|Notepad\+\+|WinSCP|7-Zip') { return $false }
-    foreach ($n in @(Get-CpxVar 'CpProhibited' @())) { if ($n -and $Name -match ('(?i)(?<![a-z0-9])' + [regex]::Escape("$n".Trim()) + '(?![a-z0-9])')) { return $true } }
+    if (Test-CpxNameList $Name @(Get-CpxVar 'CpProhibited' @()) 'prohibited') { return $true }
     return ("$Publisher" -match $script:Cpx8GamePub -and $Name -notmatch '(?i)redistributable|runtime')
 }
 
@@ -12053,7 +13476,1532 @@ function Invoke-Cpx8Health {
 
     Info 'EXT: pack 8 finished'
 }
-$script:CpxExtrasRan = $script:Cpx2Ran -or $script:Cpx3Ran -or $script:Cpx4Ran -or $script:Cpx5Ran -or $script:Cpx6Ran -or $script:Cpx7Ran -or $script:Cpx8Ran
+# =====================================================================
+# 11R. EXTENSION PACK 9
+# =====================================================================
+Section "11R. Extension Pack 9 (browser, Office, Adobe and Java settings, rare start points, remoting and log permissions, stolen password files, domain policy rights)"
+
+$script:Cpx9Ran = $false
+# Everyone, Anonymous, Authenticated Users, Users, Guests, Domain Users, Domain Guests, Domain Computers
+$script:Cpx9WideSid = '^(S-1-1-0|S-1-5-7|S-1-5-11|S-1-5-32-545|S-1-5-32-546|S-1-5-21-[\d-]+-(513|514|515))$'
+$script:Cpx9DumpRx = '(?i)^(ntds\.dit|lsass.*\.dmp|.*\.kirbi|.*\.ccache|(sam|system|security)\.(save|hiv|hive|bak|dmp)|.*pwdump.*\.txt|.*\.pwdump|hashes\.(txt|lst)|mimikatz.*\.(log|txt))$'
+$script:Cpx9Logs = @('Security', 'System', 'Application', 'Microsoft-Windows-PowerShell/Operational', 'Microsoft-Windows-TaskScheduler/Operational', 'Microsoft-Windows-Windows Defender/Operational', 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational')
+
+function Set-Cpx9Rows([string]$Area, [string]$Path, [string[]]$Rows, [switch]$User) {
+    # A row is "Name=number" (DWord) or "Name=s:text" (String). -User: a hive that is unloaded again, so it is not read back at the end.
+    foreach ($r in $Rows) {
+        $n, $v = $r -split '=', 2
+        $ty = 'DWord'
+        if ($v.StartsWith('s:')) { $v = $v.Substring(2); $ty = 'String' }
+        Set-CpxReg $Path $n $v $ty -Area $Area -NoVerify:$User -Quiet
+    }
+}
+
+function Remove-Cpx9WideAces([string]$Sddl, [int]$Mask = 0) {
+    # Takes the "allow" entries of everybody's groups out of a permission text. With -Mask (event logs) only entries
+    # that hold one of those rights, but also for the person at the keyboard, who is allowed by default for remoting.
+    $who = 'WD|AN|AU|BU|BG|DU|DG|S-1-1-0|S-1-5-7|S-1-5-11|S-1-5-32-54[56]'
+    if ($Mask) { $who += '|IU|S-1-5-4' }
+    return [regex]::Replace($Sddl, '\(A;[^;()]*;([^;()]*);;;([^;()]+)\)', {
+        param($m)
+        if ($m.Groups[2].Value -notmatch "^($who)$") { return $m.Value }
+        $rights = $m.Groups[1].Value
+        if ($Mask -and $rights -match '^0x[0-9a-fA-F]+$' -and ([Convert]::ToInt64($rights, 16) -band $Mask) -eq 0) { return $m.Value }
+        if ($Mask -and $rights -match '^(GR|RC|CC)+$') { return $m.Value }
+        return ''
+    })
+}
+
+function Get-Cpx9PathExt([string]$Value) {
+    # Documents never belong in the list of file types that start as a program.
+    return (@($Value -split ';' | Where-Object { $_ -and $_.Trim() -notmatch '(?i)^\.(txt|log|dat|tmp|ini|cfg|csv|xml|html?|jpe?g|png|gif|bmp|ico|pdf|docx?|xlsx?|pptx?|rtf|mp[34]|wav|avi|zip|rar|7z|iso|lnk|url|scr|pif|hta|reg|sct|dll)$' }) -join ';')
+}
+
+function Get-Cpx9GpoLinks {
+    # The two default policies, and whether they are really in force where they belong.
+    if (-not $script:CpxIsDC -or -not (Get-Command Get-GPInheritance -ErrorAction SilentlyContinue)) { return }
+    $dn = (Get-ADDomain -ErrorAction Stop).DistinguishedName
+    foreach ($r in @(@('31b2f340-016d-11d2-945f-00c04fb984f9', $dn, 'Default Domain Policy'), @('6ac1786c-016f-11d2-945f-00c04fb984f9', "OU=Domain Controllers,$dn", 'Default Domain Controllers Policy'))) {
+        $gi = Get-GPInheritance -Target $r[1] -ErrorAction Stop
+        $lk = @($gi.GpoLinks | Where-Object { "$($_.GpoId)".Trim('{}') -eq $r[0] })
+        [pscustomobject]@{ Id = $r[0]; Target = $r[1]; Name = $r[2]; Linked = ($lk.Count -gt 0); On = ($lk.Count -gt 0 -and "$($lk[0].Enabled)" -in @('True', 'Yes')); Blocked = ("$($gi.GpoInheritanceBlocked)" -in @('True', 'Yes')) }
+    }
+}
+
+function Invoke-Cpx9Health {
+    if (-not $script:Cpx9Ran) { return }
+    foreach ($bk in @('HKLM:\SOFTWARE\Policies\Google\Chrome', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge')) {
+        Check-Health "EXT $(Split-Path -Leaf $bk): scripts in the address bar are blocked" (@(Get-Cpx7ValueNames "$bk\URLBlocklist" | Where-Object { "$(Get-CpxRegValue "$bk\URLBlocklist" $_)" -like 'javascript:*' }).Count -gt 0)
+    }
+    $px = "$(Get-CpxRegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' 'PATHEXT')"
+    if ($px) { Check-Health 'EXT only real programs start by name (PATHEXT)' ((Get-Cpx9PathExt $px) -eq (@($px -split ';' | Where-Object { $_ }) -join ';')) }
+    if ($script:CpxIsDC) {
+        try { $gb = @(Get-Cpx9GpoLinks | Where-Object { -not $_.On -or $_.Blocked }); Check-Health "EXT the default Group Policies are in force$(if ($gb.Count) { ' (' + (($gb | ForEach-Object { $_.Name }) -join ', ') + ')' })" ($gb.Count -eq 0) } catch { Warn "Could not read the Group Policy links: $($_.Exception.Message)" }
+    }
+    $open = @(Get-Cpx9Endpoints | Where-Object { $_.Wide })
+    Check-Health "EXT PowerShell remoting is closed for normal users$(if ($open.Count) { ' (' + (($open | ForEach-Object { $_.Name }) -join ', ') + ')' })" ($open.Count -eq 0)
+}
+
+function Get-Cpx9Endpoints {
+    # The registry holds every remoting endpoint, also while the service is off.
+    $root = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WSMAN\Plugin'
+    foreach ($n in @(Get-Cpx7SubKeys $root)) {
+        $xml = "$(Get-CpxRegValue "$root\$n" 'ConfigXML')"
+        if (-not $xml) { continue }
+        $runAs = ''
+        if ($xml -match '(?i)\bRunAsUser="([^"]+)"') { $runAs = $Matches[1] }
+        $script9 = ''
+        if ($xml -match '(?i)Name="StartupScript"\s+Value="([^"]+)"') { $script9 = $Matches[1] }
+        $wide = $false
+        foreach ($sm in [regex]::Matches($xml, '(?i)\bSddl="([^"]+)"')) { if ((Remove-Cpx9WideAces $sm.Groups[1].Value) -cne $sm.Groups[1].Value) { $wide = $true } }
+        [pscustomobject]@{ Name = $n; Key = "$root\$n"; Xml = $xml; RunAs = $runAs; Script = $script9; Wide = $wide; Standard = ($n -match '(?i)^(Event Forwarding Plugin|Microsoft\.PowerShell(32|\.Workflow)?|Microsoft\.Windows\.ServerManager\w*|SEL Plugin|WMI Provider|PowerShell\.\d[\w.-]*)$') }
+    }
+}
+
+& {
+    $cpx9Run = (-not [bool](Get-CpxVar 'AuditOnly' $false)) -and (-not [bool](Get-CpxVar 'SelfTest' $false))
+    if ($cpx9Run -and -not $script:CpxRan -and -not $script:Cpx7Ran) {
+        $cpx9Run = Confirm-Prompt 'Run Extension Pack 9 (browser, Office, Adobe and Java settings, rare start points, remoting and log permissions, stolen password files, domain policy rights)?' $true
+    }
+    if (-not $cpx9Run) { return }
+    $script:Cpx9Ran = $true
+    $c9Agg = [bool]$script:CpxAggressive
+    $c9Pol = 'HKLM:\SOFTWARE\Policies'
+    $c9Ctl = 'HKLM:\SYSTEM\CurrentControlSet\Control'
+    $c9NT = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $c9Admins = @(@(Get-CpxVar 'AuthorizedAdmins' @()) | Where-Object { $_ } | ForEach-Object { "$_".Trim() })
+    $c9Users = @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
+
+    # CA. Chrome and Edge: what their benchmarks ask for on top of the earlier steps
+    try {
+        $c9Chrome = "$c9Pol\Google\Chrome"
+        $c9Edge = "$c9Pol\Microsoft\Edge"
+        foreach ($bk in @($c9Chrome, $c9Edge)) {
+            Set-Cpx9Rows 'Browser9' $bk @(
+                'SavingBrowserHistoryDisabled=0', 'AllowDeletingBrowserHistory=0', 'PromptForDownloadLocation=1', 'DefaultWebUsbGuardSetting=2',
+                'EnableMediaRouter=0', 'QuicAllowed=0', 'BasicAuthOverHttpEnabled=0', 'AudioSandboxEnabled=1', 'AutoplayAllowed=0',
+                'AudioCaptureAllowed=0', 'VideoCaptureAllowed=0', 'ScreenCaptureAllowed=0', 'ImportAutofillFormData=0', 'ImportHomepage=0',
+                'ImportSearchEngine=0', 'CommandLineFlagSecurityWarningsEnabled=1', 'DefaultWindowManagementSetting=2', 'BrowserSignin=0',
+                'SignedHTTPExchangeEnabled=0', 'SharedArrayBufferUnrestrictedAccessAllowed=0'
+            )
+            if ($c9Agg) { Set-Cpx9Rows 'Browser9' $bk @('DeveloperToolsAvailability=2') }
+            # Text in the address bar must not run as a script on the page that is open
+            $bl = "$bk\URLBlocklist"
+            $have = @(Get-Cpx7ValueNames $bl)
+            if (@($have | Where-Object { "$(Get-CpxRegValue $bl $_)" -like 'javascript:*' }).Count -eq 0) {
+                $no = 1; while ("$no" -in $have) { $no++ }
+                Set-CpxReg $bl "$no" 'javascript://*' 'String' -Area 'Browser9' -Quiet
+            }
+            # Start page, new tab or search engine that somebody forced on every user
+            foreach ($hv in @('HomepageLocation', 'NewTabPageLocation', 'RestoreOnStartup', 'DefaultSearchProviderEnabled', 'DefaultSearchProviderName', 'DefaultSearchProviderSearchURL', 'DefaultSearchProviderSuggestURL', 'DefaultSearchProviderKeyword')) {
+                $was = Get-CpxRegValue $bk $hv
+                if ($null -ne $was -and -not (Test-CpxKeepSoftware "$was")) { Remove-CpxRegValue $bk $hv 'Browser9' }
+            }
+            if ((Test-Cpx7Key "$bk\RestoreOnStartupURLs") -and -not (Test-CpxKeepSoftware (@(Get-Cpx7ValueNames "$bk\RestoreOnStartupURLs" | ForEach-Object { Get-CpxRegValue "$bk\RestoreOnStartupURLs" $_ }) -join ' '))) {
+                [void](Remove-CpxRegKey "$bk\RestoreOnStartupURLs" 'Browser9' 'pages that open at every start')
+            }
+        }
+        Set-Cpx9Rows 'Browser9' $c9Chrome @(
+            'IncognitoModeAvailability=1', 'SafeBrowsingExtendedReportingEnabled=0', 'WebRtcEventLogCollectionAllowed=0', 'ChromeCleanupReportingEnabled=0',
+            'ThirdPartyBlockingEnabled=1', 'AbusiveExperienceInterventionEnforce=1', 'CloudPrintProxyEnabled=0', 'GenAiDefaultSettings=2', 'HelpMeWriteSettings=2',
+            'HistorySearchSettings=2', 'TabCompareSettings=2', 'CreateThemesSettings=2', 'DevToolsGenAiSettings=2', 'GenAILocalFoundationalModelSettings=1',
+            'LensOverlaySettings=1', 'AIModeSettings=1', 'DefaultSearchProviderEnabled=1', 'DefaultSearchProviderName=s:Google', 'DefaultSearchProviderSearchURL=s:https://www.google.com/search?q={searchTerms}'
+        )
+        Set-Cpx9Rows 'Browser9' $c9Edge @(
+            'InPrivateModeAvailability=1', 'ConfigureDoNotTrack=1', 'TrackingPrevention=2', 'EdgeShoppingAssistantEnabled=0', 'PersonalizationReportingEnabled=0',
+            'SmartScreenDnsRequestsEnabled=1', 'SmartScreenForTrustedDownloadsEnabled=1', 'VisualSearchEnabled=0', 'ImportBrowserSettings=0', 'ImportCookies=0',
+            'ImportExtensions=0', 'ImportHistory=0', 'ImportOpenTabs=0', 'ImportPaymentInfo=0', 'ImportShortcuts=0', 'AutoImportAtFirstRun=4', 'HideFirstRunExperience=1',
+            'InternetExplorerIntegrationReloadInIEModeAllowed=0', 'InternetExplorerModeToolbarButtonEnabled=0', 'ResolveNavigationErrorsUseWebService=0',
+            'SiteSafetyServicesEnabled=1', 'StartupBoostEnabled=0', 'NewTabPageContentEnabled=0', 'ShowMicrosoftRewards=0', 'WalletDonationEnabled=0',
+            'Microsoft365CopilotChatIconEnabled=0', 'CopilotPageContext=0', 'CopilotCDPPageContext=0', 'EdgeFollowEnabled=0', 'CryptoWalletEnabled=0',
+            'EdgeWorkspacesEnabled=0', 'LiveCaptionsAllowed=0', 'DefaultShareAdditionalOSRegionSetting=2', 'DiagnosticData=0', 'DoubleClickCloseTabEnabled=0'
+        )
+        if (Test-CpxKeepSoftware 'Brave') { Set-Cpx9Rows 'Browser9' "$c9Pol\BraveSoftware\Brave" @('TorDisabled=1', 'BraveRewardsDisabled=1', 'BraveWalletDisabled=1', 'BraveVPNDisabled=1', 'BraveAIChatEnabled=0') }
+    } catch { Warn "EXT step CA (Chrome and Edge) error: $($_.Exception.Message)" }
+
+    # CB. Firefox and Thunderbird
+    try {
+        $ff9 = "$c9Pol\Mozilla\Firefox"
+        Set-Cpx9Rows 'Firefox9' $ff9 @(
+            'DisableFormHistory=1', 'DisablePocket=1', 'DisableFirefoxAccounts=1', 'DisablePrivateBrowsing=1', 'DisableForgetButton=1', 'DisableProfileImport=1',
+            'DisableSetDesktopBackground=1', 'SearchSuggestEnabled=0', 'NetworkPrediction=0', 'PromptForDownloadLocation=1', 'DisablePasswordReveal=1'
+        )
+        if ($c9Agg) { Set-Cpx9Rows 'Firefox9' $ff9 @('DisableDeveloperTools=1') }
+        Set-Cpx9Rows 'Firefox9' "$ff9\DisableSecurityBypass" @('SafeBrowsing=1')
+        Set-Cpx9Rows 'Firefox9' "$ff9\InstallAddonsPermission" @('Default=0')
+        Set-Cpx9Rows 'Firefox9' "$ff9\DisabledCiphers" @('TLS_RSA_WITH_3DES_EDE_CBC_SHA=1')
+        Set-Cpx9Rows 'Firefox9' "$ff9\Cookies" @('Behavior=s:reject-tracker-and-partition-foreign', 'BehaviorPrivateBrowsing=s:reject-tracker-and-partition-foreign')
+        foreach ($pn in @('Camera', 'Microphone', 'Location', 'Notifications', 'VirtualReality')) { Set-Cpx9Rows 'Firefox9' "$ff9\Permissions\$pn" @('BlockNewRequests=1', 'Locked=1') }
+        Set-Cpx9Rows 'Firefox9' "$ff9\Permissions\Autoplay" @('Default=s:block-audio-video', 'Locked=1')
+        Set-Cpx9Rows 'Firefox9' "$ff9\UserMessaging" @('ExtensionRecommendations=0', 'FeatureRecommendations=0', 'UrlbarInterventions=0', 'SkipOnboarding=1', 'MoreFromMozilla=0', 'Locked=1')
+        Set-Cpx9Rows 'Firefox9' "$ff9\FirefoxHome" @('TopSites=0', 'SponsoredTopSites=0', 'Highlights=0', 'Pocket=0', 'SponsoredPocket=0', 'Snippets=0', 'Locked=1')
+        Set-Cpx9Rows 'Firefox9' "$ff9\EncryptedMediaExtensions" @('Enabled=0', 'Locked=1')
+        foreach ($hv in @('OverrideFirstRunPage', 'OverridePostUpdatePage')) { Set-Cpx9Rows 'Firefox9' $ff9 @("$hv=s:") }
+        # A forced start page, a list of sites without the pop-up blocker or without the add-on warning
+        foreach ($sk in @('Homepage', 'PopupBlocking\Allow', 'InstallAddonsPermission\Allow', 'Cookies\Allow', 'Certificates\Install')) {
+            if ((Test-Cpx7Key "$ff9\$sk") -and -not (Test-CpxKeepSoftware (@(Get-Cpx7ValueNames "$ff9\$sk" | ForEach-Object { Get-CpxRegValue "$ff9\$sk" $_ }) -join ' '))) { [void](Remove-CpxRegKey "$ff9\$sk" 'Firefox9' 'forced start page, exception list or certificate') }
+        }
+        if ((Test-Cpx7Key 'HKLM:\SOFTWARE\Mozilla\Mozilla Thunderbird') -or (Test-CpxKeepSoftware 'Thunderbird')) {
+            Set-Cpx9Rows 'Firefox9' "$c9Pol\Mozilla\Thunderbird" @('AppAutoUpdate=1', 'DisableAppUpdate=0', 'DisableTelemetry=1', 'PasswordManagerEnabled=0', 'OfferToSaveLogins=0', 'SSLVersionMin=s:tls1.2', 'DisableDeveloperTools=1')
+            Set-Cpx9Rows 'Firefox9' "$c9Pol\Mozilla\Thunderbird\InstallAddonsPermission" @('Default=0')
+        }
+    } catch { Warn "EXT step CB (Firefox) error: $($_.Exception.Message)" }
+
+    # CC. Microsoft Office: macros, active content, old file formats, mail attachments
+    try {
+        $c9Off = @($script:CpxOfficeVers | Where-Object { $_ })
+        if ($c9Off.Count -gt 0) {
+            $oldXl = @('dbasefiles', 'difandsylkfiles', 'xl2macros', 'xl2worksheets', 'xl3macros', 'xl3worksheets', 'xl4macros', 'xl4workbooks', 'xl4worksheets', 'xl95workbooks', 'xl9597workbooksandtemplates') | ForEach-Object { "$_=2" }
+            $oldWd = @('word2files', 'word60files', 'word95files', 'word97files') | ForEach-Object { "$_=2" }
+            Invoke-UserHives -Action {
+                param($root, $sid)
+                $op = "$root\Software\Policies\Microsoft\Office"
+                Set-Cpx9Rows 'Office9' "$op\common\security" @('automationsecurity=3', 'uficontrols=6', 'disableallactivex=1') -User
+                foreach ($ov in $c9Off) {
+                    $ok = "$op\$ov"
+                    Set-Cpx9Rows 'Office9' "$ok\common" @('sendcustomerdata=0', 'qmenable=0', 'updatereliabilitydata=0') -User
+                    Set-Cpx9Rows 'Office9' "$ok\common\trustcenter" @('trustbar=0') -User
+                    Set-Cpx9Rows 'Office9' "$ok\common\security\trusted locations" @('allow user locations=0') -User
+                    foreach ($oa in @('word', 'excel', 'powerpoint', 'access', 'visio', 'ms project', 'publisher')) {
+                        Set-Cpx9Rows 'Office9' "$ok\$oa\security" @('requireaddinsig=1', 'notbpromptunsignedaddin=1') -User
+                        Set-Cpx9Rows 'Office9' "$ok\$oa\security\trusted locations" @('allownetworklocations=0') -User
+                        Set-Cpx9Rows 'Office9' "$ok\$oa\security\trusted documents" @('disablenetworktrusteddocuments=1') -User
+                    }
+                    foreach ($oa in @('word', 'excel', 'powerpoint')) { Set-Cpx9Rows 'Office9' "$ok\$oa\security\filevalidation" @('enableonload=1', 'openinprotectedview=1', 'disableeditfrompv=1') -User }
+                    Set-Cpx9Rows 'Office9' "$ok\excel\security" @('extensionhardening=2', 'xl4macrooff=1', 'workbooklinkwarnings=2') -User
+                    Set-Cpx9Rows 'Office9' "$ok\excel\security\external content" @('disableddeserverlaunch=1', 'disableddeserverlookup=1', 'enableblockunsecurequeryfiles=1') -User
+                    Set-Cpx9Rows 'Office9' "$ok\excel\security\fileblock" (@('openinprotectedview=0') + $oldXl) -User
+                    Set-Cpx9Rows 'Office9' "$ok\excel\options\binaryoptions" @('fupdateext_78_1=0') -User
+                    Set-Cpx9Rows 'Office9' "$root\Software\Microsoft\Office\$ov\Word\Security" @('AllowDDE=0') -User
+                    Set-Cpx9Rows 'Office9' "$ok\word\security\fileblock" (@('openinprotectedview=0') + $oldWd) -User
+                    Set-Cpx9Rows 'Office9' "$ok\powerpoint\security" @('runprograms=0') -User
+                    Set-Cpx9Rows 'Office9' "$ok\outlook\security" @(
+                        'adminsecuritymode=3', 'showlevel1attach=0', 'allowactivexoneoffforms=0', 'enableoneoffformscripts=0', 'promptoomaddressbookaccess=0', 'promptoomsend=0',
+                        'promptoommeetingtaskrequestresponse=0', 'promptoomsaveas=0', 'promptoomformulaaccess=0', 'promptoomaddressinformationaccess=0', 'promptsimplemapisend=0',
+                        'promptsimplemapinameresolve=0', 'promptsimplemapiopenmessage=0', 'publicfolderscript=0', 'sharedfolderscript=0', 'enableroamingfolderhomepages=0',
+                        'usecrlchasing=1', 'minenckey=168'
+                    ) -User
+                    Set-Cpx9Rows 'Office9' "$ok\outlook\options\mail" @('blockextcontent=1', 'junkmailenablelinks=0', 'internet=0', 'intranet=0', 'trustedzone=0', 'unblocksafezone=0', 'junkmailprotection=3') -User
+                    Set-Cpx9Rows 'Office9' "$ok\outlook\options\pubcal" @('publishcalendardetailspolicy=16384', 'restrictedaccessonly=1') -User
+                    # What the user or an attacker changed: attachments that Outlook normally blocks, folder pages that load a website
+                    $uo = "$root\Software\Microsoft\Office\$ov\Outlook"
+                    foreach ($ok2 in @("$uo\Security", "$ok\outlook\security")) { if ($null -ne (Get-CpxRegValue $ok2 'Level1Remove')) { Remove-CpxRegValue $ok2 'Level1Remove' 'Office9' } }
+                    foreach ($wv in @(Get-Cpx7SubKeys "$uo\WebView")) {
+                        $u9 = "$(Get-CpxRegValue "$uo\WebView\$wv" 'URL')"
+                        if ($u9 -and -not (Test-CpxKeepSoftware $u9)) { Remove-CpxRegValue "$uo\WebView\$wv" 'URL' 'Office9' }
+                    }
+                    if ($null -ne (Get-CpxRegValue "$uo\Today" 'UserDefinedUrl')) { Remove-CpxRegValue "$uo\Today" 'UserDefinedUrl' 'Office9' }
+                    if ($null -ne (Get-CpxRegValue "$root\Software\Microsoft\Office\$ov\Word\Options" 'GlobalDotName')) { Remove-CpxRegValue "$root\Software\Microsoft\Office\$ov\Word\Options" 'GlobalDotName' 'Office9' }
+                }
+            }
+            # The web parts of Windows that Office programs use follow the strict rules
+            $feRoot = 'HKLM:\SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl'
+            foreach ($fe in @('ADDON_MANAGEMENT', 'HTTP_USERNAME_PASSWORD_DISABLE', 'LOCALMACHINE_LOCKDOWN', 'MIME_HANDLING', 'MIME_SNIFFING', 'OBJECT_CACHING', 'RESTRICT_ACTIVEXINSTALL', 'RESTRICT_FILEDOWNLOAD', 'SAFE_BINDTOOBJECT', 'SECURITYBAND', 'UNC_SAVEDFILECHECK', 'VALIDATE_NAVIGATE_URL', 'WEBOC_POPUPMANAGEMENT', 'WINDOW_RESTRICTIONS', 'ZONE_ELEVATION')) {
+                Set-Cpx9Rows 'Office9' "$feRoot\FEATURE_$fe" @('excel.exe=1', 'winword.exe=1', 'powerpnt.exe=1', 'outlook.exe=1', 'msaccess.exe=1', 'mspub.exe=1', 'visio.exe=1', 'winproj.exe=1', 'onenote.exe=1', 'spdesign.exe=1', 'mse7.exe=1')
+            }
+            Set-Cpx9Rows 'Office9' "$c9Pol\Microsoft\Office\16.0\common\officeupdate" @('enableautomaticupdates=1', 'hideenabledisableupdates=1')
+        }
+    } catch { Warn "EXT step CC (Office) error: $($_.Exception.Message)" }
+
+    # CD. Adobe Reader and Acrobat, every version that is installed
+    try {
+        foreach ($ap in @('Acrobat Reader', 'Adobe Acrobat')) {
+            foreach ($av in @('DC', '2020', '2017', '2015')) {
+                $inst = @("HKLM:\SOFTWARE\Adobe\$ap\$av", "HKLM:\SOFTWARE\WOW6432Node\Adobe\$ap\$av") | Where-Object { Test-Cpx7Key $_ }
+                if (@($inst).Count -eq 0) { continue }
+                $fl = "$c9Pol\Adobe\$ap\$av\FeatureLockDown"
+                Set-Cpx9Rows 'Adobe9' $fl @(
+                    'bProtectedMode=1', 'iProtectedView=2', 'bEnhancedSecurityStandalone=1', 'bEnhancedSecurityInBrowser=1', 'bDisableJavaScript=1', 'iFileAttachmentPerms=1', 'bEnableFlash=0',
+                    'bEnable3D=0', 'bDisablePDFHandlerSwitching=1', 'bAcroSuppressUpsell=1', 'bDisableTrustedFolders=1', 'bDisableTrustedSites=1', 'bUpdater=1', 'bEnableGentech=0'
+                )
+                Set-Cpx9Rows 'Adobe9' "$fl\cDefaultLaunchURLPerms" @('iURLPerms=1', 'iUnknownURLPerms=3')
+                Set-Cpx9Rows 'Adobe9' "$fl\cServices" @('bToggleAdobeDocumentServices=1', 'bToggleAdobeSign=1', 'bTogglePrefsSync=1', 'bToggleWebConnectors=1')
+                Set-Cpx9Rows 'Adobe9' "$fl\cCloud" @('bAdobeSendPluginToggle=1')
+                Set-Cpx9Rows 'Adobe9' "$fl\cSharePoint" @('bDisableSharePointFeatures=1')
+                Set-Cpx9Rows 'Adobe9' "$fl\cWebmailProfiles" @('bDisableWebmail=1')
+                Set-Cpx9Rows 'Adobe9' "$fl\cWelcomeScreen" @('bShowWelcomeScreen=0')
+                foreach ($ik in @($inst)) { Set-Cpx9Rows 'Adobe9' "$ik\Installer" @('DisableMaintenance=1') }
+            }
+        }
+    } catch { Warn "EXT step CD (Adobe) error: $($_.Exception.Message)" }
+
+    # CE. Java: strictest level, no applets in the browser, updates on, no list of excepted websites
+    try {
+        $jv = @('HKLM:\SOFTWARE\JavaSoft', 'HKLM:\SOFTWARE\WOW6432Node\JavaSoft') | Where-Object { (Test-Cpx7Key "$_\Java Runtime Environment") -or (Test-Cpx7Key "$_\JRE") -or (Test-Cpx7Key "$_\Java Plug-in") }
+        if (@($jv).Count -gt 0) {
+            foreach ($jr in @($jv)) { Set-Cpx9Rows 'Java9' "$jr\Java Update\Policy" @('EnableJavaUpdate=1', 'EnableAutoUpdateCheck=1', 'NotifyDownload=1', 'NotifyInstall=1') }
+            $jd = Join-Path $env:SystemRoot 'Sun\Java\Deployment'
+            if (-not (Test-Path -LiteralPath $jd)) { New-Item -ItemType Directory -Path $jd -Force -ErrorAction Stop | Out-Null }
+            $jp = Join-Path $jd 'deployment.properties'
+            $jOld = @(); if (Test-Path -LiteralPath $jp) { $jOld = @([IO.File]::ReadAllLines($jp)) }
+            $jWant = [ordered]@{ 'deployment.security.level' = 'VERY_HIGH'; 'deployment.webjava.enabled' = 'false'; 'deployment.security.validation.crl' = 'true'; 'deployment.security.validation.ocsp' = 'true'; 'deployment.security.askgrantdialog.notinca' = 'false'; 'deployment.security.askgrantdialog.show' = 'false'; 'deployment.security.SSLv2Hello' = 'false'; 'deployment.security.SSLv3' = 'false'; 'deployment.security.TLSv1' = 'false'; 'deployment.security.TLSv1.1' = 'false'; 'deployment.security.TLSv1.2' = 'true' }
+            $jNew = @($jOld | Where-Object { $jk = ("$_" -split '=', 2)[0].Trim() -replace '\.locked$', ''; -not $jWant.Contains($jk) })
+            foreach ($jk in $jWant.Keys) { $jNew += "$jk=$($jWant[$jk])"; $jNew += "$jk.locked" }
+            if (($jNew -join "`n") -cne ($jOld -join "`n")) {
+                if ($jOld.Count) { [void](Backup-CpxFile $jp 'java') }
+                [IO.File]::WriteAllLines($jp, [string[]]$jNew)
+                Add-CpxChange 'Java9' "Java settings for all users: $jp" 'default' 'very high, no applets, no old TLS, locked'
+            }
+            $jc = Join-Path $jd 'deployment.config'
+            $jcT = "deployment.system.config=file:///$($jp.Replace('\', '/'))`r`ndeployment.system.config.mandatory=true`r`n"
+            if (-not (Test-Path -LiteralPath $jc) -or [IO.File]::ReadAllText($jc) -cne $jcT) {
+                if (Test-Path -LiteralPath $jc) { [void](Backup-CpxFile $jc 'java') }
+                [IO.File]::WriteAllText($jc, $jcT); Add-CpxChange 'Java9' "Java uses the settings in $jp" 'no' 'yes'
+            }
+        }
+        foreach ($ud in $c9Users) {
+            $es = Join-Path $ud.FullName 'AppData\LocalLow\Sun\Java\Deployment\security\exception.sites'
+            if ((Test-Path -LiteralPath $es -PathType Leaf) -and (Get-Item -LiteralPath $es -Force).Length -gt 0) {
+                if ($c9Agg) { [void](Move-CpxQuarantine $es 'websites that skip the Java security check') } else { Add-CpxTodo "Websites that skip the Java security check: $es" }
+            }
+        }
+    } catch { Warn "EXT step CE (Java) error: $($_.Exception.Message)" }
+
+    # CF. Benchmark policies that no earlier step sets
+    try {
+        Set-Cpx9Rows 'Policy9' "$c9Pol\Microsoft\Windows NT\Printers\RPC" @('RpcAuthentication=0')
+        Set-Cpx9Rows 'Policy9' "$c9Pol\Microsoft\Windows\Internet Connection Wizard" @('ExitOnMSICW=1')
+        Set-Cpx9Rows 'Policy9' "$c9Pol\Microsoft\SearchCompanion" @('DisableContentFileUpdates=1')
+        Set-Cpx9Rows 'Policy9' "$c9Pol\Microsoft\Windows NT\Terminal Services" @('DisableCloudClipboardIntegration=1')
+        Set-Cpx9Rows 'Policy9' "$c9Pol\Microsoft\Windows\Windows Search" @('AllowCortanaAboveLock=0')
+        Set-Cpx9Rows 'Policy9' 'HKLM:\SOFTWARE\Microsoft\Policies\PassportForWork\Biometrics' @('EnableESSwithSupportedPeripherals=1')
+        Set-Cpx9Rows 'Policy9' "$c9Pol\Microsoft\Windows\LLTD" @('EnableLLTDIO=0', 'AllowLLTDIOOnDomain=0', 'AllowLLTDIOOnPublicNet=0', 'ProhibitLLTDIOOnPrivateNet=0', 'EnableRspndr=0', 'AllowRspndrOnDomain=0', 'AllowRspndrOnPublicNet=0', 'ProhibitRspndrOnPrivateNet=0')
+        if ("$(Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue | ForEach-Object { $_.PartOfDomain })" -eq 'True') {
+            Set-Cpx9Rows 'Policy9' 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Kerberos\Parameters' @('DevicePKInitBehavior=0', 'DevicePKInitEnabled=1')
+        }
+        # Large answers let an attacker plant false names in the DNS server's memory
+        if (Test-Cpx7Key 'HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters') { Set-Cpx9Rows 'DNS9' 'HKLM:\SYSTEM\CurrentControlSet\Services\DNS\Parameters' @('MaximumUdpPacketSize=1221') }
+        # Cipher suites without encryption or with broken encryption
+        if ((Get-Command Get-TlsCipherSuite -ErrorAction SilentlyContinue) -and (Get-Command Disable-TlsCipherSuite -ErrorAction SilentlyContinue)) {
+            foreach ($cs in @(Get-TlsCipherSuite -ErrorAction Stop | Where-Object { $_.Name -match '_(NULL|RC4|RC2|3DES|DES|DES40|EXPORT|anon|MD5)(_|$)' })) {
+                try { Disable-TlsCipherSuite -Name $cs.Name -ErrorAction Stop; Add-CpxChange 'TLS9' "Cipher suite $($cs.Name)" 'on' 'off' } catch {}
+            }
+        }
+        # Files from an archive keep their "came from the internet" mark
+        Invoke-UserHives -IncludeDefault -Action { param($root, $sid) Set-Cpx9Rows 'Policy9' "$root\Software\7-Zip\Options" @('WriteZoneIdExtract=1') -User }
+    } catch { Warn "EXT step CF (policies) error: $($_.Exception.Message)" }
+
+    # CG. VNC servers that the README allows must ask for a password and not answer browsers
+    try {
+        if (Test-Cpx7Key 'HKLM:\SOFTWARE\TightVNC\Server') {
+            Set-Cpx9Rows 'VNC9' 'HKLM:\SOFTWARE\TightVNC\Server' @('UseVncAuthentication=1', 'UseControlAuthentication=1', 'AcceptHttpConnections=0', 'EnableFileTransfers=0', 'LogLevel=1')
+            if ($null -eq (Get-CpxRegValue 'HKLM:\SOFTWARE\TightVNC\Server' 'Password')) { Add-CpxTodo 'TightVNC has no password yet. Open TightVNC Server > Configuration and set one, or nobody can connect.' }
+            if ("$((Get-Service -Name tvnserver -ErrorAction SilentlyContinue).Status)" -eq 'Running') { Restart-Service -Name tvnserver -Force -ErrorAction SilentlyContinue }
+        }
+        if (Test-Cpx7Key 'HKLM:\SOFTWARE\RealVNC\vncserver') { Set-Cpx9Rows 'VNC9' 'HKLM:\SOFTWARE\RealVNC\vncserver' @('Authentication=s:SystemAuth', 'Encryption=s:AlwaysOn', 'EnableAutoUpdateChecks=s:1', 'BlacklistThreshold=s:5') }
+        foreach ($vi in @(Get-ChildItem -Path "$env:ProgramFiles\uvnc bvba\UltraVNC\ultravnc.ini", "$env:ProgramFiles\UltraVNC\ultravnc.ini", "${env:ProgramFiles(x86)}\UltraVNC\ultravnc.ini", "$env:ProgramData\UltraVNC\ultravnc.ini" -File -ErrorAction SilentlyContinue)) {
+            $v0 = Read-CpxText $vi.FullName
+            $v1 = [regex]::Replace($v0.Text, '(?im)^(AuthRequired)[ \t]*=[^\r\n]*', '${1}=1')
+            $v1 = [regex]::Replace($v1, '(?im)^(HTTPConnect|XDMCPConnect|FileTransferEnabled)[ \t]*=[^\r\n]*', '${1}=0')
+            if ($v1 -ceq $v0.Text) { continue }
+            [void](Backup-CpxFile $vi.FullName 'vnc'); Write-CpxText $vi.FullName $v0 $v1
+            Add-CpxChange 'VNC9' "UltraVNC asks for a password, no browser access: $($vi.FullName)" 'open' 'closed'
+            Restart-Service -Name uvnc_service -Force -ErrorAction SilentlyContinue
+        }
+    } catch { Warn "EXT step CG (VNC) error: $($_.Exception.Message)" }
+
+    # CH. Rare places that load a file by themselves
+    try {
+        Resolve-CpxBadModule 'The boot check of Windows' "$(Get-CpxRegValue "$c9Ctl\BootVerificationProgram" 'ImagePath')" "$c9Ctl\BootVerificationProgram" 'ImagePath'
+        # Keys whose name is a class: the class says which file is loaded
+        foreach ($cr in @(
+            @('HKLM:\SOFTWARE\Microsoft\AMSI\Providers', 'Script scanner'),
+            @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\PLAP Providers', 'Logon screen network helper')
+        )) { foreach ($cl in @(Get-Cpx7SubKeys $cr[0])) { Resolve-CpxBadModule "$($cr[1]) $cl" "$(Get-CpxRegValue "HKLM:\SOFTWARE\Classes\CLSID\$cl\InprocServer32" '')" "$($cr[0])\$cl" } }
+        # Attackers delete Defender's own entry so that scripts are no longer scanned
+        $dp = '{2781761E-28E0-4109-99FE-B9D127C57AFE}'
+        if ((Test-Cpx7Key "HKLM:\SOFTWARE\Classes\CLSID\$dp\InprocServer32") -and -not (Test-Cpx7Key "HKLM:\SOFTWARE\Microsoft\AMSI\Providers\$dp")) { Set-CpxReg "HKLM:\SOFTWARE\Microsoft\AMSI\Providers\$dp" '' 'Windows Defender' 'String' -Area 'Persistence9' }
+        foreach ($kind in @('Handler', 'Filter', 'Name-Space Handler')) {
+            $pk = "HKLM:\SOFTWARE\Classes\PROTOCOLS\$kind"
+            foreach ($pn in @(Get-Cpx7SubKeys $pk)) {
+                $cl = "$(Get-CpxRegValue "$pk\$pn" 'CLSID')"
+                if ($cl) { Resolve-CpxBadModule "Web address type '$pn'" "$(Get-CpxRegValue "HKLM:\SOFTWARE\Classes\CLSID\$cl\InprocServer32" '')" "$pk\$pn" }
+            }
+        }
+        # Keys whose value names are the files
+        foreach ($nk in @("$c9NT\MiniDumpAuxiliaryDlls", "$c9NT\KnownManagedDebuggingDlls", 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\RuntimeExceptionHelperModules')) {
+            foreach ($vn in @(Get-Cpx7ValueNames $nk)) { Resolve-CpxBadModule 'The crash reporter of Windows' $vn $nk $vn }
+        }
+        foreach ($sv in @(Get-Cpx7SubKeys 'HKLM:\SYSTEM\CurrentControlSet\Services')) {
+            $lib = "$(Get-CpxRegValue "HKLM:\SYSTEM\CurrentControlSet\Services\$sv\Performance" 'Library')"
+            if ($lib) { Resolve-CpxBadModule "The performance counter of $sv" $lib "HKLM:\SYSTEM\CurrentControlSet\Services\$sv\Performance" 'Library' }
+        }
+        foreach ($lk in @(Get-Cpx7SubKeys "$c9Ctl\ContentIndex\Language")) {
+            foreach ($vn in @('StemmerDLLPathOverride', 'WBDLLPathOverride')) { Resolve-CpxBadModule "The search language '$lk'" "$(Get-CpxRegValue "$c9Ctl\ContentIndex\Language\$lk" $vn)" "$c9Ctl\ContentIndex\Language\$lk" $vn }
+        }
+        # Two files that Windows needs: put the original back instead of removing the entry
+        foreach ($df in @(
+            @("$c9Ctl", 'ServiceControlManagerExtension', '%systemroot%\system32\scext.dll'),
+            @('HKLM:\SYSTEM\CurrentControlSet\Services\WinSock2\Parameters', 'AutodialDLL', '%SystemRoot%\System32\rasadhlp.dll')
+        )) {
+            $cur = "$(Get-CpxRegValue $df[0] $df[1])"
+            if ($cur -and $cur -notmatch ('(?i)(^|\\)' + [regex]::Escape((Split-Path -Leaf $df[2])) + '$') -and -not (Test-CpxKeepSoftware $cur)) {
+                if ($c9Agg) { Set-CpxReg $df[0] $df[1] ([Environment]::ExpandEnvironmentVariables($df[2])) 'String' -Area 'Persistence9' } else { Add-CpxTodo "$($df[1]) loads $cur instead of $($df[2])" }
+            }
+        }
+        $lsaExt = Get-CpxRegValue "$c9Ctl\LsaExtensionConfig\LsaSrv" 'Extensions'
+        foreach ($le in $lsaExt) { if ("$le".Trim() -and -not (Test-CpxModuleOk "$le")) { Add-CpxTodo "The logon process of Windows loads the unsigned file $le (key $c9Ctl\LsaExtensionConfig\LsaSrv). Check it before you remove it" } }
+        foreach ($tk in @(Get-Cpx7SubKeys "$c9NT\AppCompatFlags\TelemetryController")) {
+            $cmd = "$(Get-CpxRegValue "$c9NT\AppCompatFlags\TelemetryController\$tk" 'Command')"
+            if (-not $cmd -or $cmd -match '(?i)^"?(%windir%|%systemroot%|[a-z]:\\Windows)\\system32\\(CompatTelRunner|DeviceCensus|InvAgent|rundll32)\.exe' -and $cmd -notmatch '(?i)\\(Users|Temp|ProgramData)\\|javascript:') { continue }
+            if (-not ($c9Agg -and (Remove-CpxRegKey "$c9NT\AppCompatFlags\TelemetryController\$tk" 'Persistence9' "runs $cmd as SYSTEM"))) { Add-CpxTodo "The telemetry task of Windows runs $cmd (entry $tk)" }
+        }
+        # File names that Windows looks for but does not ship: a file with that name was put there
+        foreach ($ph in @('wlbsctrl.dll', 'TSMSISrv.dll', 'TSVIPSrv.dll', 'WptsExtensions.dll', 'phoneinfo.dll', 'ualapi.dll', 'cdpsgshims.dll', 'edgegdi.dll', 'wow64log.dll', 'oci.dll', 'ntwdblib.dll')) {
+            $pf = Join-Path $script:CpxSys32 $ph
+            if ((Test-Path -LiteralPath $pf -PathType Leaf) -and -not (Test-CpxModuleOk $pf)) { if (-not ($c9Agg -and (Move-CpxQuarantine $pf 'unsigned file that a Windows service loads'))) { Add-CpxTodo "Unsigned file that a Windows service loads: $pf" } }
+        }
+    } catch { Warn "EXT step CH (rare start points) error: $($_.Exception.Message)" }
+
+    # CI. Environment settings that load code into programs, open encrypted traffic or skip checks
+    try {
+        $envAlways = '(?i)^(JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|JDK_JAVA_OPTIONS|NODE_OPTIONS|PYTHONSTARTUP|PYTHONINSPECT|PERL5OPT|PERL5DB|RUBYOPT|SSLKEYLOGFILE|COMPLUS_\w+|DOTNET_EnableEventPipe|DOTNET_ETWEnabled|CORECLR_(ENABLE_PROFILING|PROFILER\w*)|__PSLockdownPolicy|__COMPAT_LAYER|NODE_TLS_REJECT_UNAUTHORIZED|PYTHONHTTPSVERIFY|GIT_SSL_NO_VERIFY|LD_PRELOAD)$'
+        $envPath = '(?i)^(OPENSSL_CONF|OPENSSL_MODULES|PERL5LIB|PYTHONPATH|PYTHONHOME|CLASSPATH|RUBYLIB|NODE_PATH|GIT_SSH|GIT_SSH_COMMAND|GIT_EXEC_PATH|GCONV_PATH)$'
+        $envTidy = {
+            param($Key, $Who, [bool]$OneUser)
+            foreach ($en in @(Get-Cpx7ValueNames $Key)) {
+                $ev = "$(Get-CpxRegValue $Key $en)"
+                $hit = $en -match $envAlways -or ($en -match $envPath -and [Environment]::ExpandEnvironmentVariables($ev) -match $script:CpxBadPathRx) -or $en -match '(?i)^(https?|all)_proxy$' -or ($OneUser -and $en -match '(?i)^(windir|SystemRoot|SystemDrive|ComSpec|PATHEXT)$')
+                if (-not $hit -or (Test-CpxKeepSoftware "$en $ev")) { continue }
+                if ($c9Agg) { Remove-CpxRegValue $Key $en 'Persistence9' } else { Add-CpxTodo "The environment setting $en of $Who changes how programs start: $ev" }
+            }
+        }
+        $envK = "$c9Ctl\Session Manager\Environment"
+        & $envTidy $envK 'this computer' $false
+        Invoke-UserHives -Action { param($root, $sid) & $envTidy "$root\Environment" "user $sid" $true }
+        $px = "$(Get-CpxRegValue $envK 'PATHEXT')"
+        if ($px) {
+            $pxNew = Get-Cpx9PathExt $px
+            if ($pxNew -notmatch '(?i)(^|;)\.EXE(;|$)') { $pxNew = '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC' }
+            if ($pxNew -ne $px) { Set-CpxReg $envK 'PATHEXT' $pxNew 'String' -Area 'Persistence9' }
+        }
+    } catch { Warn "EXT step CI (environment) error: $($_.Exception.Message)" }
+
+    # CJ. PowerShell remoting endpoints: extra ones with a stored account, and ones open to everybody
+    try {
+        $epChanged = $false
+        foreach ($ep in @(Get-Cpx9Endpoints)) {
+            if (Test-CpxKeepSoftware $ep.Name) { continue }
+            if (-not $ep.Standard -and ($ep.RunAs -or $ep.Script -or $ep.Wide)) {
+                $why = "remote access$(if ($ep.RunAs) { " as $($ep.RunAs)" })$(if ($ep.Script) { ", starts $($ep.Script)" })$(if ($ep.Wide) { ', open to normal users' })"
+                if ($c9Agg -and (Remove-CpxRegKey $ep.Key 'Remoting9' $why)) { $epChanged = $true } else { Add-CpxTodo "Extra PowerShell remoting endpoint '$($ep.Name)': $why. Remove it with Unregister-PSSessionConfiguration" }
+                continue
+            }
+            if (-not $ep.Wide) { continue }
+            $nx = [regex]::Replace($ep.Xml, '(?i)(\bSddl=")([^"]+)(")', { param($m) $m.Groups[1].Value + (Remove-Cpx9WideAces $m.Groups[2].Value) + $m.Groups[3].Value })
+            Set-CpxReg $ep.Key 'ConfigXML' $nx 'String' -Area 'Remoting9' -NoVerify -Quiet
+            Add-CpxChange 'Remoting9' "PowerShell remoting endpoint '$($ep.Name)'" 'open to normal users' 'administrators and the remote management group'
+            $epChanged = $true
+        }
+        if ($epChanged -and "$((Get-Service -Name WinRM -ErrorAction SilentlyContinue).Status)" -eq 'Running') { Restart-Service -Name WinRM -Force -ErrorAction SilentlyContinue }
+    } catch { Warn "EXT step CJ (remoting endpoints) error: $($_.Exception.Message)" }
+
+    # CK. Normal users must not empty the logs: 0x4 is the right to clear, 0x40000 and 0x80000 change the permissions
+    try {
+        foreach ($lg in $script:Cpx9Logs) {
+            $sd = "$(Get-CpxRegValue "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\$lg" 'ChannelAccess')"
+            $cs = "$(Get-CpxRegValue "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\$lg" 'CustomSD')"
+            if ($cs) { $sd = $cs }
+            if (-not $sd) { continue }
+            $mask = 0xC0004; if ($lg -eq 'Security') { $mask = 0xC0007 }
+            $sn = Remove-Cpx9WideAces $sd $mask
+            if ($sn -ceq $sd -or $sn -notmatch '\(A;') { continue }
+            & wevtutil.exe sl $lg "/ca:$sn" 2>&1 | Out-Null
+            if ($LASTEXITCODE -eq 0) { Add-CpxChange 'Logs9' "Normal users can no longer clear the log '$lg'" $sd $sn } else { Add-CpxTodo "Normal users may clear the log '$lg'. Its permissions could not be changed: $sd" }
+        }
+    } catch { Warn "EXT step CK (log permissions) error: $($_.Exception.Message)" }
+
+    # CL. Copies of the password database, memory of the logon process and stolen tickets
+    try {
+        $dRoots = @($c9Users | ForEach-Object { $_.FullName }) + @("$env:SystemDrive\Temp", "$env:SystemDrive\PerfLogs", "$env:SystemRoot\Temp", "$env:SystemDrive\inetpub", "$env:SystemRoot\Tasks", "$env:SystemRoot\debug")
+        $dHits = @(foreach ($dr in $dRoots) { if (Test-Path -LiteralPath $dr -PathType Container) { Get-CpxDeepFiles $dr | Where-Object { $_.Name -match $script:Cpx9DumpRx -and $_.FullName -notmatch '(?i)CP-Notes|CyberPatriot|\\CCS\\|Forensic' } } })
+        $dHits += @(Get-ChildItem -LiteralPath "$env:SystemDrive\" -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match $script:Cpx9DumpRx })
+        foreach ($dh in $dHits) {
+            if (-not (Test-Path -LiteralPath $dh.FullName)) { continue }
+            if (@(@(Get-CpxVar 'KeepFiles' @()) | Where-Object { $_ -and $dh.FullName -like $_ }).Count -gt 0) { continue }
+            if (-not ($c9Agg -and (Move-CpxQuarantine $dh.FullName 'copied passwords or logon tickets'))) { Add-CpxTodo "Copied passwords or logon tickets: $($dh.FullName)" }
+        }
+        if ($dHits.Count -gt 0) { Add-CpxTodo "Copied password data was found ($(($dHits | Select-Object -First 3 | ForEach-Object { $_.Name }) -join ', ')). Somebody may know every password: change them all$(if ($script:CpxIsDC) { ', also krbtgt twice' })" }
+    } catch { Warn "EXT step CL (stolen passwords) error: $($_.Exception.Message)" }
+
+    # CM. XAMPP and WAMP: admin pages only from this computer, safer Apache settings
+    try {
+        $webOld = @{}
+        foreach ($wf in @(Get-ChildItem -Path 'C:\xampp\apache\conf\extra\httpd-xampp.conf', 'C:\xampp\apache\conf\extra\httpd-ssl.conf', 'C:\xampp\apache\conf\httpd.conf', 'C:\wamp*\alias\*.conf', 'C:\wamp*\bin\apache\*\conf\httpd.conf', 'C:\wamp*\bin\apache\*\conf\extra\httpd-ssl.conf', 'C:\Apache24\conf\httpd.conf', 'C:\Apache24\conf\extra\httpd-ssl.conf' -File -ErrorAction SilentlyContinue)) {
+            $wi = Read-CpxText $wf.FullName
+            $wt = $wi.Text
+            if ($wf.Name -eq 'httpd-ssl.conf') {
+                $wt = [regex]::Replace($wt, '(?im)^([ \t]*)SSLProtocol[ \t][^\r\n]*', '${1}SSLProtocol -all +TLSv1.2 +TLSv1.3')
+                $wt = [regex]::Replace($wt, '(?im)^([ \t]*)SSLHonorCipherOrder[ \t][^\r\n]*', '${1}SSLHonorCipherOrder on')
+            } elseif ($wf.Name -eq 'httpd.conf') {
+                if ($wt -notmatch '(?m)^# CPX9') {
+                    $wt = $wt.TrimEnd() + (@('', '', '# CPX9 safer defaults', 'FileETag None', 'Timeout 60', '<FilesMatch "^\.(ht|git|env)">', '    Require all denied', '</FilesMatch>', '<DirectoryMatch "/\.(git|svn)(/|$)">', '    Require all denied', '</DirectoryMatch>', '<IfModule headers_module>', '    Header always set X-Content-Type-Options "nosniff"', '    Header always set X-Frame-Options "SAMEORIGIN"', '    Header always set Referrer-Policy "strict-origin-when-cross-origin"', '    Header always unset X-Powered-By', '</IfModule>', '') -join $wi.NewLine)
+                }
+            } elseif (-not (Test-CpxKeepSoftware 'phpMyAdmin')) {
+                # Only inside the blocks of the admin tools, the websites themselves stay public
+                $wt = [regex]::Replace($wt, '(?is)<(Directory|Location|LocationMatch)\s[^>]*(phpmyadmin|webalizer|adminer|phpsysinfo|sqlitemanager|xampp\|security)[^>]*>.*?</\1>', { param($m) [regex]::Replace($m.Value, '(?im)^([ \t]*)(Require[ \t]+all[ \t]+granted|Allow[ \t]+from[ \t]+all)[ \t]*(?=\r?$)', '${1}Require local') })
+            }
+            if ($wt -ceq $wi.Text) { continue }
+            $bk = Backup-CpxFile $wf.FullName 'web9'
+            if (-not $bk) { continue }
+            Write-CpxText $wf.FullName $wi $wt
+            $webOld[$wf.FullName] = $bk
+            Add-CpxChange 'Web9' "Safer web server settings: $($wf.FullName)" 'open' 'closed'
+        }
+        foreach ($hx in @(Get-ChildItem -Path 'C:\xampp\apache\bin\httpd.exe', 'C:\wamp*\bin\apache\*\bin\httpd.exe', 'C:\Apache24\bin\httpd.exe' -File -ErrorAction SilentlyContinue)) {
+            $base = Split-Path -Parent (Split-Path -Parent $hx.FullName)
+            $mine = @($webOld.Keys | Where-Object { $_ -like "$base\*" -or ($base -match '(?i)\\wamp' -and $_ -match '(?i)\\wamp[^\\]*\\alias\\') })
+            if ($mine.Count -eq 0) { continue }
+            & $hx.FullName -t -f (Join-Path $base 'conf\httpd.conf') 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                foreach ($mf in $mine) { Copy-Item -LiteralPath $webOld[$mf] -Destination $mf -Force -ErrorAction SilentlyContinue }
+                Add-CpxTodo "Apache in $base did not accept the safer settings, the old ones are back"
+            } else {
+                foreach ($as in @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '(?i)^(Apache|httpd|wampapache)' -and "$($_.Status)" -eq 'Running' })) { try { Restart-Service -Name $as.Name -Force -ErrorAction Stop } catch { Add-CpxTodo "$($as.Name) did not restart after its settings changed" } }
+            }
+        }
+    } catch { Warn "EXT step CM (XAMPP and WAMP) error: $($_.Exception.Message)" }
+
+    # CN. IIS: no readable passwords over plain HTTP, no odd characters in addresses
+    try {
+        $appcmd = Join-Path $script:CpxSys32 'inetsrv\appcmd.exe'
+        if ((Test-Path -LiteralPath $appcmd) -and "$((Get-Service -Name W3SVC -ErrorAction SilentlyContinue).StartType)" -notin @('', 'Disabled')) {
+            foreach ($sq in @('..', './', '\')) {
+                & $appcmd set config /section:system.webServer/security/requestFiltering "/+denyUrlSequences.[sequence='$sq']" /commit:apphost 2>&1 | Out-Null
+                if ($LASTEXITCODE -eq 0) { Add-CpxChange 'IIS9' "IIS refuses addresses with $sq" '' 'applied' -Quiet }
+            }
+            $basic = @(& $appcmd list config /section:system.webServer/security/authentication/basicAuthentication 2>$null) -join ' '
+            $https = (@(& $appcmd list site 2>$null) -join ' ') -match '(?i)https/'
+            if ($basic -match '(?i)enabled="true"' -and -not $https) {
+                $anon = @(& $appcmd list config /section:system.webServer/security/authentication/anonymousAuthentication 2>$null) -join ' '
+                if ($c9Agg -and $anon -notmatch '(?i)enabled="false"') {
+                    & $appcmd set config /section:system.webServer/security/authentication/basicAuthentication /enabled:false /commit:apphost 2>&1 | Out-Null
+                    if ($LASTEXITCODE -eq 0) { Add-CpxChange 'IIS9' 'IIS basic authentication (sends passwords in clear text)' 'on' 'off' }
+                } else { Add-CpxTodo 'IIS asks for passwords over plain HTTP (basic authentication). Add an HTTPS binding or use Windows authentication' }
+            }
+        }
+    } catch { Warn "EXT step CN (IIS) error: $($_.Exception.Message)" }
+
+    # CO. Domain: who may edit Group Policy, policies that are switched off, weak tickets, strangers in admin groups
+    if ($script:CpxIsDC) {
+        try {
+            if ((Get-Command Get-GPO -ErrorAction SilentlyContinue) -and (Get-Command Get-GPPermission -ErrorAction SilentlyContinue)) {
+                foreach ($gp in @(Get-GPO -All -ErrorAction Stop)) {
+                    if ("$($gp.Id)".Trim('{}') -in @('31b2f340-016d-11d2-945f-00c04fb984f9', '6ac1786c-016f-11d2-945f-00c04fb984f9') -and "$($gp.GpoStatus)" -ne 'AllSettingsEnabled') {
+                        $gWas = "$($gp.GpoStatus)"
+                        try { $gp.GpoStatus = 'AllSettingsEnabled'; Add-CpxChange 'GPO9' "Group Policy '$($gp.DisplayName)'" $gWas 'AllSettingsEnabled' } catch { Add-CpxTodo "Group Policy '$($gp.DisplayName)' is switched off ($gWas). Turn it on in Group Policy Management" }
+                    }
+                    foreach ($pe in @(Get-GPPermission -Guid $gp.Id -All -ErrorAction SilentlyContinue)) {
+                        if ("$($pe.Permission)" -notin @('GpoEdit', 'GpoEditDeleteModifySecurity')) { continue }
+                        $tn = "$($pe.Trustee.Name)"; if (-not $tn) { $tn = "$($pe.Trustee.Sid)" }
+                        $wide = "$($pe.Trustee.Sid)" -match $script:Cpx9WideSid
+                        $plain = "$($pe.Trustee.SidType)" -eq 'User' -and $tn -notin $c9Admins -and "$($pe.Trustee.Sid)" -notmatch '-500$'
+                        if (-not $wide -and -not $plain) { continue }
+                        $lvl = 'GpoRead'; $tt = 'Group'; if ($plain) { $lvl = 'None'; $tt = 'User' }
+                        $gd = $false
+                        if ($c9Agg) { try { [void](Set-GPPermission -Guid $gp.Id -TargetName $tn -TargetType $tt -PermissionLevel $lvl -Replace -ErrorAction Stop); $gd = $true; Add-CpxChange 'GPO9' "'$tn' may no longer edit the Group Policy '$($gp.DisplayName)'" "$($pe.Permission)" $lvl } catch {} }
+                        if (-not $gd) { Add-CpxTodo "'$tn' may edit the Group Policy '$($gp.DisplayName)': every computer runs what is in it. Remove that right in Group Policy Management > Delegation" }
+                    }
+                }
+            }
+        } catch { Warn "EXT step CO (Group Policy rights) error: $($_.Exception.Message)" }
+        try {
+            # Without its link the Default Domain Policy does nothing, so the domain has no password rules
+            foreach ($gl in @(Get-Cpx9GpoLinks)) {
+                try {
+                    if (-not $gl.Linked) { [void](New-GPLink -Guid $gl.Id -Target $gl.Target -LinkEnabled Yes -ErrorAction Stop); Add-CpxChange 'GPO9' "$($gl.Name)" 'not linked' "linked to $($gl.Target)" }
+                    elseif (-not $gl.On) { [void](Set-GPLink -Guid $gl.Id -Target $gl.Target -LinkEnabled Yes -ErrorAction Stop); Add-CpxChange 'GPO9' "$($gl.Name)" 'link switched off' 'link on' }
+                    if ($gl.Blocked) { [void](Set-GPInheritance -Target $gl.Target -IsBlocked No -ErrorAction Stop); Add-CpxChange 'GPO9' "$($gl.Target)" 'refused the policies of the domain' 'accepts them' }
+                } catch { Add-CpxTodo "Link the policy '$($gl.Name)' to $($gl.Target) in Group Policy Management and allow inheritance there ($($_.Exception.Message))" }
+            }
+        } catch { Warn "EXT step CO (Group Policy links) error: $($_.Exception.Message)" }
+        try {
+            # 24 = the two AES kinds. An account that lists only DES or RC4 gets tickets that are quickly cracked.
+            foreach ($wu in @(Get-ADUser -LDAPFilter '(&(msDS-SupportedEncryptionTypes>=1)(!(msDS-SupportedEncryptionTypes:1.2.840.113556.1.4.804:=24)))' -Properties 'msDS-SupportedEncryptionTypes' -ErrorAction Stop)) {
+                if (-not $wu.SamAccountName -or $wu.SamAccountName -eq 'krbtgt') { continue }
+                try { Set-ADUser -Identity $wu.SamAccountName -Replace @{ 'msDS-SupportedEncryptionTypes' = 24 } -ErrorAction Stop; Add-CpxChange 'AD9' "Logon tickets of $($wu.SamAccountName)" "types $($wu.'msDS-SupportedEncryptionTypes')" 'AES only' } catch { Add-CpxTodo "$($wu.SamAccountName) uses weak logon tickets. Tick both AES boxes on the Account tab" }
+            }
+            foreach ($gn in @('Domain Admins', 'Enterprise Admins', 'Schema Admins', 'Administrators', 'Account Operators', 'Backup Operators', 'Server Operators', 'Print Operators', 'DnsAdmins', 'Group Policy Creator Owners')) {
+                $go = $null; try { $go = Get-ADGroup -Identity $gn -Properties member -ErrorAction Stop } catch { continue }
+                foreach ($mb in @(Get-CpxProp $go 'member')) {
+                    if ("$mb" -notmatch '^CN=(S-1-5-21-[\d-]+|S-1-1-0|S-1-5-(?:4|7|11)),CN=ForeignSecurityPrincipals,') { continue }
+                    $fs = $Matches[1]
+                    if ($c9Agg) { try { Set-ADObject -Identity $go.DistinguishedName -Remove @{ member = "$mb" } -ErrorAction Stop; Add-CpxChange 'AD9' "Outside account removed from '$gn'" $fs 'removed'; continue } catch {} }
+                    Add-CpxTodo "An outside account ($fs; S-1-5-11 = every signed-in user, S-1-1-0 = everybody) is in '$gn'. Remove it unless the README names it"
+                }
+            }
+        } catch { Warn "EXT step CO (domain accounts) error: $($_.Exception.Message)" }
+    }
+
+    Info 'EXT: pack 9 finished'
+}
+# =====================================================================
+# 11Q. EXTENSION PACK 10
+# =====================================================================
+Section "11Q. Extension Pack 10 (rest of the browser and Office benchmarks, switched-off event logs, BitLocker rules, website software, domain auditing, name and address servers)"
+
+$script:Cpx10Ran = $false
+# Event log recorders that Windows starts with the computer. Start=0 leaves the log empty although its service runs.
+$script:Cpx10Loggers = @('EventLog-Application', 'EventLog-Security', 'EventLog-System', 'DefenderApiLogger', 'DefenderAuditLogger')
+$script:Cpx10LogKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\WMI\Autologger'
+
+function Set-Cpx10PhpConst([string]$Text, [string]$Name, [string]$Value) {
+    # Sets define('NAME', value); in a WordPress configuration: the existing line, or a new one before the settings are loaded.
+    $line = "define( '$Name', $Value );"
+    $rx = [regex]("(?im)^[ \t]*define\s*\(\s*['""]" + [regex]::Escape($Name) + "['""]\s*,[^\r\n]*?\)\s*;")
+    if ($rx.IsMatch($Text)) { return $rx.Replace($Text, $line.Replace('$', '$$')) }
+    $at = [regex]::Match($Text, "(?im)^[ \t]*(/\*\s*That's all|if\s*\(\s*!\s*defined\s*\(\s*['""]ABSPATH|require_once\s*\(?\s*ABSPATH)")
+    if (-not $at.Success) { return $Text }
+    return $Text.Insert($at.Index, "$line`r`n")
+}
+
+function Get-Cpx10WebRoots {
+    # Folders that websites are normally served from, plus the ones IIS knows
+    $r = @('C:\inetpub\wwwroot', 'C:\xampp\htdocs', 'C:\xampp\phpMyAdmin', 'C:\Apache24\htdocs', 'C:\laragon\www', 'C:\nginx\html')
+    $r += @(Get-ChildItem -Path 'C:\wamp*\www', 'C:\wamp*\apps\phpmyadmin*', 'C:\Program Files*\Apache*\*\htdocs' -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    $appcmd = Join-Path $script:CpxSys32 'inetsrv\appcmd.exe'
+    if (Test-Path -LiteralPath $appcmd) {
+        foreach ($l in @(& $appcmd list vdir /text:physicalPath 2>$null)) { if ("$l".Trim()) { $r += [Environment]::ExpandEnvironmentVariables("$l".Trim()).TrimEnd('\') } }
+    }
+    return @($r | Where-Object { $_ -match '^[A-Za-z]:\\[^\\]+' -and (Test-Path -LiteralPath $_ -PathType Container) } | Sort-Object -Unique)
+}
+
+function Invoke-Cpx10Health {
+    if (-not $script:Cpx10Ran) { return }
+    $off = @($script:Cpx10Loggers | Where-Object { "$(Get-CpxRegValue "$($script:Cpx10LogKey)\$_" 'Start')" -eq '0' })
+    Check-Health "EXT the event logs record from the start$(if ($off.Count) { ' (' + ($off -join ', ') + ')' })" ($off.Count -eq 0 -and -not (Test-Cpx7Key 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNt'))
+    Check-Health 'EXT Defender is not in passive mode' ("$(Get-CpxRegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection' 'ForceDefenderPassiveMode')" -notin @('1'))
+}
+
+& {
+    $cpx10Run = (-not [bool](Get-CpxVar 'AuditOnly' $false)) -and (-not [bool](Get-CpxVar 'SelfTest' $false))
+    if ($cpx10Run -and -not $script:CpxRan -and -not $script:Cpx7Ran) {
+        $cpx10Run = Confirm-Prompt 'Run Extension Pack 10 (rest of the browser and Office benchmarks, switched-off event logs, BitLocker rules, website software, domain auditing)?' $true
+    }
+    if (-not $cpx10Run) { return }
+    $script:Cpx10Ran = $true
+    $c10Agg = [bool]$script:CpxAggressive
+    $c10Pol = 'HKLM:\SOFTWARE\Policies'
+    $c10Ctl = 'HKLM:\SYSTEM\CurrentControlSet\Control'
+    $c10Svc = 'HKLM:\SYSTEM\CurrentControlSet\Services'
+
+    # CP. Chrome and Edge: the settings of their benchmarks that no earlier step covers
+    try {
+        $c10Chrome = "$c10Pol\Google\Chrome"
+        $c10Edge = "$c10Pol\Microsoft\Edge"
+        foreach ($bk in @($c10Chrome, $c10Edge)) {
+            Set-Cpx9Rows 'Browser10' $bk @(
+                'EnableOnlineRevocationChecks=1',                  # ask whether a certificate was withdrawn
+                'AdsSettingForIntrusiveAdsSites=2',                # no pop-over advertising
+                'DefaultLocalFontsSetting=2',                      # websites may not list the installed fonts
+                'DefaultThirdPartyStoragePartitioningSetting=1',   # no tracking through shared storage
+                'ExternalProtocolDialogShowAlwaysOpenCheckbox=0',  # ask every time a page starts a program
+                'EncryptedClientHelloEnabled=1',
+                'PostQuantumKeyAgreementEnabled=1',
+                'RendererAppContainerEnabled=1',                   # the page process stays in its sandbox
+                'RelaunchNotificationPeriod=86400000',             # restart for updates within one day
+                'TranslateEnabled=0',
+                'TripleDESEnabled=0',
+                'LegacySameSiteCookieBehaviorEnabled=2',
+                'WebRtcAllowLegacyTLSProtocols=0',
+                'LensRegionSearchEnabled=0',
+                'ImportBookmarks=0'
+            )
+            # Lists that switch off a protection for some addresses, or open downloads by themselves
+            foreach ($ls in @('CertificateTransparencyEnforcementDisabledForCas', 'CertificateTransparencyEnforcementDisabledForUrls', 'CertificateTransparencyEnforcementDisabledForLegacyCas', 'AutoOpenFileTypes', 'AutoOpenAllowedForURLs', 'ExtensionInstallSources', 'LegacySameSiteCookieBehaviorEnabledForDomainList', 'SSLErrorOverrideAllowedForOrigins', 'OverrideSecurityRestrictionsOnInsecureOrigin', 'InsecurePrivateNetworkRequestsAllowedForUrls')) {
+                if (-not (Test-Cpx7Key "$bk\$ls")) { continue }
+                $lv = @(Get-Cpx7ValueNames "$bk\$ls" | ForEach-Object { "$(Get-CpxRegValue "$bk\$ls" $_)" }) -join ' '
+                if (-not (Test-CpxKeepSoftware $lv)) { [void](Remove-CpxRegKey "$bk\$ls" 'Browser10' "browser protection was off for: $lv") }
+            }
+            # Command-line switches in the start command of the browser that turn protections off
+            $exe = if ($bk -eq $c10Edge) { 'MSEdgeHTM' } else { 'ChromeHTML' }
+            $cmdK = "HKLM:\SOFTWARE\Classes\$exe\shell\open\command"
+            $cmdV = "$(Get-CpxRegValue $cmdK '')"
+            $cmdN = $cmdV -replace '(?i)\s--(disable-web-security|no-sandbox|ignore-certificate-errors\S*|allow-running-insecure-content|disable-extensions-file-access-check|remote-debugging-(port|address|pipe)(=\S+)?|disable-client-side-phishing-detection|proxy-server=\S+|proxy-pac-url=\S+|load-extension=\S+|host-rules=("[^"]*"|\S+))', ''
+            if ($cmdV -and $cmdN -ne $cmdV) { Set-CpxReg $cmdK '' $cmdN 'String' -Area 'Browser10' }
+        }
+        Set-Cpx9Rows 'Browser10' $c10Chrome @(
+            'PasswordLeakDetectionEnabled=1', 'PasswordProtectionWarningTrigger=1', 'DisableSafeBrowsingProceedAnyway=1', 'BrowserAddPersonEnabled=0',
+            'WebRtcIPHandling=s:default_public_interface_only', 'HttpsUpgradesEnabled=1', 'CloudPrintSubmitEnabled=0', 'TabOrganizerSettings=2', 'GeminiSettings=1',
+            'NetworkServiceSandboxEnabled=1', 'LensDesktopNTPSearchEnabled=0', 'DomainReliabilityAllowed=0', 'FeedbackSurveysEnabled=0'
+        )
+        if (-not (Test-CpxKeepSoftware 'Chrome Remote Desktop')) {
+            Set-Cpx9Rows 'Browser10' $c10Chrome @('RemoteAccessHostAllowRemoteAccessConnections=0', 'RemoteAccessHostAllowRemoteSupportConnections=0', 'RemoteAccessHostAllowClientPairing=0', 'RemoteAccessHostAllowRelayedConnection=0', 'RemoteAccessHostRequireCurtain=1', 'RemoteAccessHostAllowFileTransfer=0')
+        }
+        Set-Cpx9Rows 'Browser10' $c10Edge @(
+            'WebRtcLocalhostIpHandling=s:default_public_interface_only', 'AuthSchemes=s:ntlm,negotiate', 'AutomaticHttpsDefault=2', 'BrowserAddProfileEnabled=0',
+            'ImportOnEachLaunch=0', 'LocalProvidersEnabled=0', 'ScarewareBlockerProtectionEnabled=1', 'EnhanceSecurityModeEnforceForUnmanaged=1',
+            'MicrosoftEdgeInsiderPromotionEnabled=0', 'MSAWebSiteSSOUsingThisProfileAllowed=0', 'AADWebSiteSSOUsingThisProfileEnabled=0', 'SpotlightExperiencesAndRecommendationsEnabled=0',
+            'TabServicesEnabled=0', 'TextPredictionEnabled=0', 'EdgeAutofillMlEnabled=0', 'ComposeInlineEnabled=0', 'BrowserLabsEnabled=0', 'WebWidgetAllowed=0',
+            'EdgeEnhanceImagesEnabled=0', 'ExperimentationAndConfigurationServiceControl=0', 'ClearBrowsingDataOnExit=0', 'ClearCachedImagesAndFilesOnExit=0',
+            'PasswordMonitorAllowed=1', 'PasswordRevealEnabled=0', 'EdgeAssetDeliveryServiceEnabled=0', 'RelatedMatchesCloudServiceEnabled=0', 'SearchbarAllowed=0'
+        )
+        Set-Cpx9Rows 'Browser10' "$c10Pol\Microsoft\EdgeUpdate" @('CreateDesktopShortcutDefault=0', 'RemoveDesktopShortcutDefault=0', 'AutoUpdateCheckPeriodMinutes=240')
+    } catch { Warn "EXT step CP (Chrome and Edge) error: $($_.Exception.Message)" }
+
+    # CQ. Microsoft Office: the rest of its security benchmark
+    try {
+        $c10Off = @($script:CpxOfficeVers | Where-Object { $_ })
+        if ($c10Off.Count -gt 0) {
+            $c10Aes = 's:Microsoft Enhanced RSA and AES Cryptographic Provider,AES 256,256'
+            $c10Common = @(
+                @('common', @('qmenable=0', 'updatereliabilitydata=0', 'sendcustomerdata=0')),
+                @('common\general', @('shownfirstrunoptin=1', 'optindisable=1')),
+                @('common\feedback', @('enabled=0', 'includescreenshot=0', 'surveyenabled=0')),
+                @('common\ptwatson', @('ptwoptin=0')),
+                @('common\portal', @('linkpublishingdisabled=1')),
+                @('common\services\fax', @('nofax=1')),
+                @('common\blog', @('disableblog=1')),
+                @('common\broadcast', @('disabledefaultservice=1', 'disableprogrammaticaccess=1')),
+                @('common\documentinformationpanel', @('beaconing=1')),
+                @('common\fixedformat', @('disablefixedformatdocproperties=1')),
+                @('common\drm', @('requireconnection=1')),
+                @('common\trustcenter', @('trustbar=0')),
+                @('common\security', @('drmencryptproperty=1', 'openxmlencryptproperty=1', 'encryptdocprops=1', 'enabledrm=1', 'disablehyperlinkwarning=0', 'disablepasswordui=0', "openxmlencryption=$c10Aes", "defaultencryption12=$c10Aes")),
+                @('common\security\trusted locations', @('allow user locations=0')),
+                @('excel\options', @('defaultformat=51', 'disableautorepublish=1', 'disableautorepublishwarning=0', 'extractdatadisableui=1')),
+                @('excel\options\binaryoptions', @('fnocalclinksonopen_90_1=0', 'fupdateext_78_1=0')),
+                @('excel\internet', @('donotloadpictures=1')),
+                @('excel\security', @('excelbypassencryptedmacroscan=0', 'webservicefunctionwarnings=1', 'notbpromptunsignedaddin=1', 'requireaddinsig=1', 'xl4macrooff=1')),
+                @('excel\security\external content', @('disableddeserverlaunch=1', 'disableddeserverlookup=1', 'enableblockunsecurequeryfiles=1')),
+                @('excel\security\protectedview', @('enabledatabasefileprotectedview=1', 'enableforeigntextfileprotectedview=1')),
+                @('word\options', @('warnrevisions=1', 'custommarkupwarning=1')),
+                @('word\options\vpref', @('fwarnrevisions_1805_1=1')),
+                @('word\security', @('wordbypassencryptedmacroscan=0', 'notbpromptunsignedaddin=1', 'requireaddinsig=1', 'allowdde=0')),
+                @('powerpoint\options', @('defaultformat=27', 'markupopensave=1')),
+                @('powerpoint\security', @('powerpointbypassencryptedmacroscan=0', 'runprograms=0', 'downloadimages=0', 'notbpromptunsignedaddin=1', 'requireaddinsig=1')),
+                @('powerpoint\slide libraries', @('disableslideupdate=1')),
+                @('access\settings', @('default file format=12', 'noconvertdialog=0')),
+                @('access\security', @('modaltrustdecisiononly=0', 'notbpromptunsignedaddin=1', 'requireaddinsig=1')),
+                @('access\internet', @('donotunderlinehyperlinks=0')),
+                @('publisher', @('promptforbadfiles=1')),
+                @('publisher\security', @('notbpromptunsignedaddin=1', 'requireaddinsig=1', 'automationsecuritypublisher=3')),
+                @('ms project\security', @('vbawarnings=4', 'notbpromptunsignedaddin=1', 'requireaddinsig=1', 'trustwss=0')),
+                @('visio\security', @('notbpromptunsignedaddin=1', 'requireaddinsig=1')),
+                @('visio\security\fileblock', @('visio2000files=2', 'visio2003files=2', 'visio50andearlierfiles=2')),
+                @('onenote\options\other', @('runaudiosearch=0')),
+                @('onenote\security', @('disableembeddedfiles=1')),
+                @('outlook', @('disallowattachmentcustomization=1')),
+                @('outlook\rpc', @('enablerpcencryption=1')),
+                @('outlook\options\mail', @('readasplain=1', 'readsignedasplain=1', 'junkmailprotection=3', 'junkmailtrustoutgoingrecipients=0', 'junkmailtrustcontacts=0', 'intranet=0', 'internet=0', 'trustedzone=0', 'message rtf format=1')),
+                @('outlook\options\rss', @('enableattachments=0', 'enablefulltexthtml=0', 'disable=1')),
+                @('outlook\options\webcal', @('disable=1', 'enableattachments=0')),
+                @('outlook\options\pubcal', @('publishcalendardetailspolicy=16384', 'restrictedaccessonly=1', 'disabledav=1', 'singleuploadonly=1')),
+                @('outlook\options\general', @('msgformat=0')),
+                @('outlook\security', @('publishtogaldisabled=1', 'nocheckonsessionsecurity=1', 'supressnamechecks=1', 'sigstatusnotrustdecision=2', 'msgformats=1', 'externalsmime=1', 'respondtoreceiptrequests=2', 'enablerememberpwd=0', 'fipsmode=1', 'clearsign=1', 'usecrlchasing=1', 'enableoneoffformscripts=0', 'sharedfolderscript=0', 'publicfolderscript=0', 'level=3', 'dontuseaddinsecurity=0')),
+                @('gfx', @('disablescreenshotautohyperlink=1'))
+            )
+            Invoke-UserHives -Action {
+                param($root, $sid)
+                foreach ($ov in $c10Off) { foreach ($e in $c10Common) { Set-Cpx9Rows 'Office10' "$root\Software\Policies\Microsoft\Office\$ov\$($e[0])" $e[1] -User } }
+                # Outlook runs this file at every start. Nobody on these images needs it.
+                $pip = "$(Get-CpxRegValue "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" 'ProfileImagePath')"
+                $otm = "$pip\AppData\Roaming\Microsoft\Outlook\VbaProject.OTM"
+                if ($pip -and (Test-Path -LiteralPath $otm)) {
+                    if (-not $c10Agg -or -not (Move-CpxQuarantine $otm 'Outlook macro that runs at every start')) { Add-CpxTodo "Outlook runs a macro at every start: $otm" }
+                }
+            }
+            Add-CpxChange 'Office10' "Office $($c10Off -join ', '): macro scan, encryption, mail and publishing rules for every user" '' 'set'
+            # The browser engine inside Office programs gets the same limits as Internet Explorer
+            $fc = 'HKLM:\SOFTWARE\Microsoft\Internet Explorer\Main\FeatureControl'
+            $exes = @('groove', 'excel', 'mspub', 'powerpnt', 'pptview', 'visio', 'winproj', 'winword', 'outlook', 'spdesign', 'exprwd', 'msaccess', 'onenote', 'mse7') | ForEach-Object { "$_.exe=1" }
+            foreach ($fn in @('ADDON_MANAGEMENT', 'HTTP_USERNAME_PASSWORD_DISABLE', 'LOCALMACHINE_LOCKDOWN', 'MIME_HANDLING', 'MIME_SNIFFING', 'OBJECT_CACHING', 'RESTRICT_ACTIVEXINSTALL', 'RESTRICT_FILEDOWNLOAD', 'SAFE_BINDTOOBJECT', 'SECURITYBAND', 'UNC_SAVEDFILECHECK', 'VALIDATE_NAVIGATE_URL', 'WEBOC_POPUPMANAGEMENT', 'WINDOW_RESTRICTIONS', 'ZONE_ELEVATION')) {
+                Set-Cpx9Rows 'Office10' "$fc\FEATURE_$fn" $exes
+            }
+            # Active content that attacks on Office used: Equation Editor, script moniker, packager
+            foreach ($cl in @('{0002CE02-0000-0000-C000-000000000046}', '{00021700-0000-0000-C000-000000000046}', '{06290BD3-48AA-11D2-8432-006008C3FBFC}', '{ECABAFC9-7F19-11D2-978E-0000F8757E2A}')) {
+                foreach ($ov in $c10Off) { foreach ($cr in @('HKLM:\SOFTWARE\Microsoft\Office', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office')) { Set-Cpx9Rows 'Office10' "$cr\$ov\Common\COM Compatibility\$cl" @('Compatibility Flags=1024') } }
+            }
+        }
+    } catch { Warn "EXT step CQ (Office) error: $($_.Exception.Message)" }
+
+    # CR. Event logs that were switched off, and other ways to leave no traces
+    try {
+        # Windows believes it is a setup disk when this key exists and stops writing the Security log
+        if (Test-Cpx7Key "$c10Ctl\MiniNt") { [void](Remove-CpxRegKey "$c10Ctl\MiniNt" 'Logs10' 'it stops the Security log') }
+        foreach ($lg in $script:Cpx10Loggers) {
+            $lk = "$($script:Cpx10LogKey)\$lg"
+            if ("$(Get-CpxRegValue $lk 'Start')" -eq '0') { Set-CpxReg $lk 'Start' 1 -Area 'Logs10' -NoVerify }
+            foreach ($ps in @(Get-Cpx7SubKeys $lk)) { if ("$(Get-CpxRegValue "$lk\$ps" 'Enabled')" -eq '0' -and $ps -match '(?i)^\{(54849625-5478-4994-a5ba-3e3b0328c30d|a0c1853b-5c40-4b15-8766-3cf1c58f985a|11cd958a-c507-4ef3-b3f2-5fd9dfbd2c78)\}$') { Set-CpxReg "$lk\$ps" 'Enabled' 1 -Area 'Logs10' -NoVerify } }
+        }
+        foreach ($ln in @('Application', 'Security', 'System')) {
+            $lk = "$c10Svc\EventLog\$ln"
+            $lf = "$(Get-CpxRegValue $lk 'File')"
+            if ($lf -and [Environment]::ExpandEnvironmentVariables($lf) -notmatch '(?i)\\winevt\\Logs\\[^\\]+\.evtx$') { Add-CpxTodo "The $ln log is written to an unusual place: $lf. Set it back in Event Viewer (Properties of the log)" }
+            Set-CpxReg $lk 'RestrictGuestAccess' 1 -Area 'Logs10' -Quiet
+        }
+        # In passive mode Defender finds nothing by itself
+        Remove-CpxRegValue "$c10Pol\Microsoft\Windows Advanced Threat Protection" 'ForceDefenderPassiveMode' 'Defender10'
+        Remove-CpxRegValue 'HKLM:\SOFTWARE\Microsoft\Windows Advanced Threat Protection' 'ForceDefenderPassiveMode' 'Defender10'
+    } catch { Warn "EXT step CR (event logs) error: $($_.Exception.Message)" }
+
+    # CS. Windows and Defender settings of newer benchmarks
+    try {
+        Set-Cpx9Rows 'Policy10' "$c10Pol\Microsoft\Windows\Explorer" @('DisableMotWOnInsecurePathCopy=0', 'HideRecommendedPersonalizedSites=1')
+        Set-Cpx9Rows 'Policy10' "$c10Pol\Microsoft\Windows\WindowsUpdate" @('AllowTemporaryEnterpriseFeatureControl=0')
+        Set-Cpx9Rows 'Policy10' "$c10Pol\Microsoft\Windows\Sandbox" @('AllowAudioInput=0', 'AllowVideoInput=0', 'AllowPrinterRedirection=0', 'AllowVGPU=0', 'AllowWriteToMappedFolders=0')
+        Set-Cpx9Rows 'Policy10' "$c10Pol\Microsoft\Windows NT\Terminal Services" @('SCClipLevel=0', 'KeepAliveEnable=1', 'KeepAliveInterval=1', 'fDisableAutoReconnect=1')
+        Set-Cpx9Rows 'Policy10' "$c10Pol\Microsoft\Windows Defender\Scan" @('DaysUntilAggressiveCatchupQuickScan=7', 'DisableHeuristics=0', 'DisableRestorePoint=0')
+        Set-Cpx9Rows 'Policy10' "$c10Pol\Microsoft\Windows Defender\Signature Updates" @('ASSignatureDue=7', 'AVSignatureDue=7', 'DisableUpdateOnStartupWithoutEngine=0')
+        if ($script:CpxIsServer) { Set-Cpx9Rows 'Policy10' "$c10Pol\Microsoft\Windows Defender\Windows Defender Exploit Guard\Network Protection" @('AllowNetworkProtectionDownLevel=1', 'AllowDatagramProcessingOnWinServer=1') }
+        # Passwords sent to a directory server are encrypted when the server can do it
+        Set-Cpx9Rows 'Policy10' "$c10Svc\LDAP" @('LDAPClientConfidentiality=1')
+        foreach ($wn in @('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Windows')) { if (Test-Cpx7Key $wn) { Set-Cpx9Rows 'Policy10' $wn @('RequireSignedAppInit_DLLs=1') } }
+        Set-CpxReg 'HKLM:\SOFTWARE\Microsoft\Ole' 'EnableDCOMHTTP' 'N' 'String' -Area 'Policy10' -Quiet
+        # Programs without their own choice use TLS 1.2 (0x800)
+        foreach ($wh in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Internet Settings\WinHttp')) {
+            if (Test-Cpx7Key (Split-Path -Parent $wh)) { Set-Cpx9Rows 'Policy10' $wh @('DefaultSecureProtocols=2048') }
+        }
+        # BitLocker: what a drive must use when somebody turns it on. No drive is encrypted by this script.
+        Set-Cpx9Rows 'BitLocker10' "$c10Pol\Microsoft\FVE" @(
+            'EncryptionMethodWithXtsOs=7', 'EncryptionMethodWithXtsFdv=7', 'EncryptionMethodWithXtsRdv=4',
+            'UseEnhancedPin=1', 'MinimumPIN=6', 'DisallowStandardUserPINReset=1', 'UseAdvancedStartup=1', 'EnableBDEWithNoTPM=0',
+            'OSRecovery=1', 'OSManageDRA=0', 'OSRecoveryPassword=1', 'OSRecoveryKey=0', 'OSHideRecoveryPage=1', 'OSActiveDirectoryBackup=1', 'OSActiveDirectoryInfoToStore=1',
+            'FDVRecovery=1', 'FDVManageDRA=1', 'FDVRecoveryPassword=2', 'FDVRecoveryKey=2', 'FDVHideRecoveryPage=1', 'FDVActiveDirectoryBackup=0',
+            'RDVRecovery=1', 'RDVManageDRA=1', 'RDVRecoveryPassword=0', 'RDVRecoveryKey=0', 'RDVHideRecoveryPage=1', 'RDVConfigureBDE=1', 'RDVAllowBDE=1', 'RDVDisableBDE=0', 'RDVDenyCrossOrg=0',
+            'DisableExternalDMAUnderLock=1', 'OSEncryptionType=1', 'FDVEncryptionType=1', 'RDVEncryptionType=1'
+        )
+        # Drives that are encrypted already, but whose protection somebody paused
+        if (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue) {
+            foreach ($bv in @(Get-BitLockerVolume -ErrorAction SilentlyContinue | Where-Object { "$($_.VolumeStatus)" -eq 'FullyEncrypted' -and "$($_.ProtectionStatus)" -eq 'Off' -and @($_.KeyProtector).Count -gt 0 })) {
+                try { Resume-BitLocker -MountPoint $bv.MountPoint -ErrorAction Stop | Out-Null; Add-CpxChange 'BitLocker10' "Protection of drive $($bv.MountPoint)" 'paused' 'on' } catch { Add-CpxTodo "BitLocker on $($bv.MountPoint) is paused. Turn protection on again in Control Panel > BitLocker" }
+            }
+        }
+    } catch { Warn "EXT step CS (Windows policies) error: $($_.Exception.Message)" }
+
+    # CT. Rare places that load a file by themselves
+    try {
+        $rare = @(
+            @('HKLM:\SOFTWARE\Microsoft\.NETFramework', 'DbgManagedDebugger'), @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\.NETFramework', 'DbgManagedDebugger'),
+            @("$c10Ctl\Lsa\OSConfig", 'Security Packages'), @('HKLM:\SOFTWARE\Microsoft\HtmlHelp Author', 'Location'), @('HKLM:\SOFTWARE\Microsoft\Cryptography\Offload', 'ExpoOffload')
+        )
+        foreach ($ra in $rare) {
+            foreach ($f in @(Get-CpxRegValue $ra[0] $ra[1])) {
+                $f = "$f".Trim().Trim('"')
+                if (-not $f -or $f -match '(?i)^(kerberos|msv1_0|schannel|wdigest|tspkg|pku2u|cloudap|negoexts|vsjitdebugger\.exe.*)$' -or (Test-CpxModuleOk $f)) { continue }
+                Resolve-CpxBadModule "The setting '$($ra[1])'" $f $ra[0] $ra[1] 'Persistence10'
+            }
+        }
+        foreach ($rm in @(Get-Cpx7SubKeys "$c10Svc\RemoteAccess\RouterManagers")) {
+            $rk = "$c10Svc\RemoteAccess\RouterManagers\$rm"; $dll = "$(Get-CpxRegValue $rk 'DLLPath')"
+            Resolve-CpxBadModule "Routing service part '$rm'" $dll $rk '' 'Persistence10'
+        }
+        # Setup runs these scripts with full rights at the next feature update
+        foreach ($sf in @("$env:SystemRoot\Setup\Scripts\SetupComplete.cmd", "$env:SystemRoot\Setup\Scripts\ErrorHandler.cmd", "$env:SystemRoot\Setup\Scripts\DISMHotfix.cmd")) {
+            if ((Test-Path -LiteralPath $sf) -and ((-not $c10Agg) -or -not (Move-CpxQuarantine $sf 'script that Windows setup runs with full rights'))) { Add-CpxTodo "Windows setup runs this script with full rights: $sf. Read it and delete it if it is not yours" }
+        }
+        Invoke-UserHives -Action {
+            param($root, $sid)
+            $hh = "$(Get-CpxRegValue "$root\Software\Microsoft\HtmlHelp Author" 'Location')"
+            if ($hh -and -not (Test-CpxModuleOk $hh)) { Remove-CpxRegValue "$root\Software\Microsoft\HtmlHelp Author" 'Location' 'Persistence10' }
+        }
+    } catch { Warn "EXT step CT (start points) error: $($_.Exception.Message)" }
+
+    # CU. Website software: WordPress, phpMyAdmin, leftovers of installers and version control
+    try {
+        foreach ($wr in @(Get-Cpx10WebRoots)) {
+            foreach ($wf in @(Get-CpxDeepFiles $wr 4)) {
+                if ($wf.Name -ieq 'wp-config.php') {
+                    $wi = Read-CpxText $wf.FullName; $wt = $wi.Text
+                    foreach ($d in @(@('DISALLOW_FILE_EDIT', 'true'), @('WP_DEBUG', 'false'), @('WP_DEBUG_DISPLAY', 'false'), @('WP_DEBUG_LOG', 'false'), @('WP_AUTO_UPDATE_CORE', 'true'), @('ALLOW_UNFILTERED_UPLOADS', 'false'))) { $wt = Set-Cpx10PhpConst $wt $d[0] $d[1] }
+                    # The sample keys are public: anybody can make a valid login cookie with them
+                    $wt = [regex]::Replace($wt, "(?i)put your unique phrase here", { param($m) (([guid]::NewGuid().ToString('N')) + ([guid]::NewGuid().ToString('N'))) })
+                    if ($wt -cne $wi.Text -and (Backup-CpxFile $wf.FullName 'web10')) { Write-CpxText $wf.FullName $wi $wt; Add-CpxChange 'Web10' "WordPress settings in $($wf.FullName)" 'theme editor or error output on' 'off, automatic updates on' }
+                    foreach ($lf in @('readme.html', 'license.txt', 'wp-config-sample.php', 'wp-content\debug.log')) { $lp = Join-Path $wf.DirectoryName $lf; if ($c10Agg -and (Test-Path -LiteralPath $lp)) { [void](Move-CpxQuarantine $lp 'WordPress file that tells visitors its version or errors') } }
+                }
+                elseif ($wf.Name -ieq 'config.inc.php' -and $wf.DirectoryName -match '(?i)phpmyadmin') {
+                    $wi = Read-CpxText $wf.FullName; $wt = $wi.Text
+                    if ($wt -match "(?im)^\s*\`$cfg\['Servers'\]\[\`$i\]\['auth_type'\]\s*=\s*['""]config['""]") {
+                        # The password stands in the file and every visitor is signed in with it
+                        $wt = [regex]::Replace($wt, "(?im)^(\s*\`$cfg\['Servers'\]\[\`$i\]\['auth_type'\]\s*=\s*)['""]config['""]", '${1}''cookie''')
+                        $wt = [regex]::Replace($wt, "(?im)^(\s*\`$cfg\['Servers'\]\[\`$i\]\['password'\]\s*=\s*)['""][^'""]*['""]", '${1}''''')
+                    }
+                    $wt = [regex]::Replace($wt, "(?im)^(\s*\`$cfg\['blowfish_secret'\]\s*=\s*)['""](xampp|)['""]", { param($m) $m.Groups[1].Value + "'" + ([guid]::NewGuid().ToString('N')) + "'" })
+                    if ($wt -cne $wi.Text -and (Backup-CpxFile $wf.FullName 'web10')) { Write-CpxText $wf.FullName $wi $wt; Add-CpxChange 'Web10' "phpMyAdmin asks for a name and password ($($wf.FullName))" 'signed everybody in' 'login page' }
+                }
+                elseif ($wf.Name -match '(?i)^\.(env|git-credentials|htpasswd|npmrc)$|^(id_rsa|id_ed25519|credentials|secrets)(\.\w+)?$') { Add-CpxTodo "Visitors of the website may be able to download $($wf.FullName). Move it out of the website folder" }
+            }
+            foreach ($wd in @(Get-ChildItem -LiteralPath $wr -Directory -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue)) {
+                $why = ''
+                if ($wd.Name -in @('.git', '.svn', '.hg')) { $why = 'version control data (shows the source code and old passwords)' }
+                elseif ($wd.Name -ieq 'setup' -and $wd.Parent.Name -match '(?i)phpmyadmin') { $why = 'setup pages of phpMyAdmin' }
+                elseif ($wd.Name -ieq 'installation' -and (Test-Path -LiteralPath (Join-Path $wd.Parent.FullName 'configuration.php'))) { $why = 'setup pages of Joomla' }
+                elseif ($wd.Name -ieq 'install' -and (Test-Path -LiteralPath (Join-Path $wd.Parent.FullName 'config.php'))) { $why = 'setup pages of a website that is installed already' }
+                if ($why -and ((-not $c10Agg) -or -not (Move-CpxQuarantine $wd.FullName $why))) { Add-CpxTodo "Remove from the website: $($wd.FullName) - $why" }
+            }
+        }
+        # IIS: errors stay on the server, a crashing site is stopped instead of restarted for ever
+        $appcmd = Join-Path $script:CpxSys32 'inetsrv\appcmd.exe'
+        if ((Test-Path -LiteralPath $appcmd) -and "$((Get-Service -Name W3SVC -ErrorAction SilentlyContinue).StartType)" -notin @('', 'Disabled')) {
+            foreach ($ic in @(
+                @('/section:system.webServer/asp', '/scriptErrorSentToBrowser:false', '/enableParentPaths:false', '/commit:apphost'),
+                @('/section:system.applicationHost/applicationPools', '/applicationPoolDefaults.failure.rapidFailProtection:true', '/applicationPoolDefaults.queueLength:1000', '/commit:apphost'),
+                @('/section:system.applicationHost/applicationPools', '/applicationPoolDefaults.processModel.pingingEnabled:true', '/commit:apphost'),
+                @('/section:system.web/sessionState', '/cookieless:UseCookies', '/timeout:00:20:00', '/commit:webroot'),
+                @('/section:system.web/httpCookies', '/httpOnlyCookies:true', '/commit:webroot')
+            )) {
+                & $appcmd set config $ic 2>&1 | Out-Null
+                if ($LASTEXITCODE -eq 0) { Add-CpxChange 'IIS10' "IIS $(($ic[0] -split '/')[-1])" '' ($ic[1..($ic.Count - 2)] -join ' ') -Quiet }
+            }
+        }
+    } catch { Warn "EXT step CU (website software) error: $($_.Exception.Message)" }
+
+    # CV. Domain: who changes the directory is recorded, nothing is deleted by accident, no passwords in old fields
+    if ($script:CpxIsDC) {
+        try {
+            $dom = Get-ADDomain -ErrorAction Stop; $dn = $dom.DistinguishedName
+            $cfg = (Get-ADRootDSE -ErrorAction Stop).configurationNamingContext
+            foreach ($ou in @(Get-ADOrganizationalUnit -Filter * -Properties ProtectedFromAccidentalDeletion -ErrorAction SilentlyContinue | Where-Object { -not $_.ProtectedFromAccidentalDeletion })) {
+                try { Set-ADObject -Identity $ou.DistinguishedName -ProtectedFromAccidentalDeletion $true -ErrorAction Stop; Add-CpxChange 'AD10' "OU $($ou.Name): protected from deletion by mistake" 'no' 'yes' } catch {}
+            }
+            # Deleted objects can be brought back for half a year
+            $ds = "CN=Directory Service,CN=Windows NT,CN=Services,$cfg"
+            $tl = [int](Get-CpxProp (Get-ADObject -Identity $ds -Properties tombstoneLifetime -ErrorAction SilentlyContinue) 'tombstoneLifetime')
+            if ($tl -lt 180) { try { Set-ADObject -Identity $ds -Replace @{ tombstoneLifetime = 180 } -ErrorAction Stop; Add-CpxChange 'AD10' 'Days that deleted directory objects are kept' "$tl" '180' } catch {} }
+            foreach ($pu in @(Get-ADUser -LDAPFilter '(|(unixUserPassword=*)(userPassword=*)(msSFU30Password=*))' -ErrorAction SilentlyContinue)) {
+                $cl = $false
+                if ($c10Agg) { try { Set-ADUser -Identity $pu.SamAccountName -Clear unixUserPassword, userPassword, msSFU30Password -ErrorAction Stop; $cl = $true; Add-CpxChange 'AD10' "Password of $($pu.SamAccountName) in a field that everybody can read" 'present' 'cleared' } catch {} }
+                if (-not $cl) { Add-CpxTodo "$($pu.SamAccountName) has a password in a field that everybody in the domain can read (unixUserPassword or userPassword)" }
+            }
+            $lim = (Get-Date).AddDays(-90)
+            Add-CpxTodoList 'Domain accounts that are switched on but were not used for 90 days (disable them if the README does not name them)' @(Get-ADUser -Filter 'Enabled -eq $true' -Properties LastLogonDate, whenCreated -ErrorAction SilentlyContinue | Where-Object { $_.LastLogonDate -and $_.LastLogonDate -lt $lim -and "$($_.SID)" -notmatch '-50[0-3]$' } | ForEach-Object { "$($_.SamAccountName) (last $($_.LastLogonDate.ToString('yyyy-MM-dd')))" })
+            if (Test-Path -LiteralPath 'AD:\') {
+                $all = New-Object Security.Principal.SecurityIdentifier 'S-1-1-0'
+                foreach ($ao in @($dn, "OU=Domain Controllers,$dn", "CN=AdminSDHolder,CN=System,$dn", "CN=RID Manager`$,CN=System,$dn", "CN=Infrastructure,$dn", "CN=Policies,CN=System,$dn")) {
+                    try {
+                        $acl = Get-Acl -Path "AD:\$ao" -Audit -ErrorAction Stop
+                        if (@($acl.GetAuditRules($true, $false, [Security.Principal.SecurityIdentifier]) | Where-Object { "$($_.IdentityReference)" -eq 'S-1-1-0' -and "$($_.AuditFlags)" -match 'Failure' }).Count -gt 0) { continue }
+                        $acl.AddAuditRule((New-Object DirectoryServices.ActiveDirectoryAuditRule($all, [DirectoryServices.ActiveDirectoryRights]::GenericAll, [Security.AccessControl.AuditFlags]::Failure)))
+                        $acl.AddAuditRule((New-Object DirectoryServices.ActiveDirectoryAuditRule($all, [DirectoryServices.ActiveDirectoryRights]'WriteProperty, WriteDacl, WriteOwner', [Security.AccessControl.AuditFlags]::Success)))
+                        Set-Acl -Path "AD:\$ao" -AclObject $acl -ErrorAction Stop
+                        Add-CpxChange 'AD10' "Changes to $(($ao -split ',')[0]) are recorded" 'no' 'yes'
+                    } catch { Warn "Auditing of $ao could not be set: $($_.Exception.Message)" }
+                }
+            }
+            if ("$($dom.DomainMode)" -match '2003|2008|2012') { Add-CpxTodo "The domain works at an old level ($($dom.DomainMode)). If every domain controller is newer, raise it in Active Directory Domains and Trusts" }
+        } catch { Warn "EXT step CV (domain) error: $($_.Exception.Message)" }
+    }
+
+    # CW. Name server and address server
+    try {
+        $dnsP = "$c10Svc\DNS\Parameters"
+        if (Test-Cpx7Key $dnsP) {
+            # No version for strangers, only answers from the zone that was asked, no old transfer format
+            Set-Cpx9Rows 'DNS10' $dnsP @('EnableVersionQuery=0', 'SecureResponses=1', 'BindSecondaries=0', 'EnableDnsSec=1')
+            if (Get-Command Set-DnsServerRootHint -ErrorAction SilentlyContinue) {
+                $own = @(Get-DnsServerRootHint -ErrorAction SilentlyContinue | ForEach-Object { "$($_.NameServer.RecordData.NameServer)".TrimEnd('.') } | Where-Object { $_ -and $_ -notmatch '(?i)^[a-m]\.root-servers\.net$' -and -not (Test-CpxKeepSoftware $_) })
+                Add-CpxTodoList 'The DNS server asks unusual root servers (DNS Manager > Properties > Root Hints)' $own
+            }
+        }
+        if ((Get-Command Get-DhcpServerv4Scope -ErrorAction SilentlyContinue) -and "$((Get-Service -Name DHCPServer -ErrorAction SilentlyContinue).Status)" -eq 'Running') {
+            try { if ([int](Get-CpxProp (Get-DhcpServerSetting -ErrorAction Stop) 'ConflictDetectionAttempts') -lt 1) { Set-DhcpServerSetting -ConflictDetectionAttempts 2 -ErrorAction Stop; Add-CpxChange 'DHCP10' 'Address server checks that an address is free' '0' '2 tries' } } catch {}
+            foreach ($sc in @(Get-DhcpServerv4Scope -ErrorAction SilentlyContinue)) {
+                foreach ($op in @(Get-DhcpServerv4OptionValue -ScopeId $sc.ScopeId -ErrorAction SilentlyContinue | Where-Object { [int]$_.OptionId -in @(66, 67, 252) })) {
+                    if (-not (Test-CpxKeepSoftware "$($op.Value)")) { Add-CpxTodo "The address server tells every computer to use '$($op.Value -join ', ')' (option $($op.OptionId), scope $($sc.ScopeId)). Remove it if the README does not name it" }
+                }
+            }
+        }
+    } catch { Warn "EXT step CW (name and address server) error: $($_.Exception.Message)" }
+
+    Info 'EXT: pack 10 finished'
+}
+
+# ---------------------------------------------------------------------
+# 11P. Reads the README answers back from the system at the very end
+# ---------------------------------------------------------------------
+$script:Cpx11Ran = $true
+function Get-Cpx11GroupMembers([string]$Group) {
+    if ($script:CpxIsDC) { return @(Get-ADGroupMember -Identity $Group -ErrorAction SilentlyContinue | ForEach-Object { "$($_.SamAccountName)" }) }
+    return @(Get-LocalGroupMember -Group $Group -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name)".Split('\')[-1] })
+}
+
+function Invoke-Cpx11Health {
+    $names = @(@(Get-CpxVar 'AuthorizedUsers' @()) + @(Get-CpxVar 'AuthorizedAdmins' @()) | Where-Object { $_ } | ForEach-Object { Normalize-Sam "$_" } | Select-Object -Unique)
+    if ([bool](Get-CpxVar 'ListsProvided' $false) -and $names.Count) {
+        $off = @(foreach ($n in $names) {
+            $u = if ($script:CpxIsDC) { Get-ADUser -Filter "SamAccountName -eq '$($n.Replace("'", "''"))'" -ErrorAction SilentlyContinue } else { Get-LocalUser -Name $n -ErrorAction SilentlyContinue }
+            if (-not $u) { "$n is missing" } elseif (-not $u.Enabled) { "$n is switched off" }
+        })
+        Check-Health "README: every listed account exists and is on$(if ($off.Count) { ' (' + ($off -join ', ') + ')' })" ($off.Count -eq 0)
+    }
+    foreach ($gm in @(Get-CpxVar 'RequiredGroupMemberships' @())) {
+        $p = @("$gm" -split ':', 2 | ForEach-Object { $_.Trim() }); if ($p.Count -ne 2) { continue }
+        # user:group and group:user are both accepted
+        $ok = ((Normalize-Sam $p[0]) -in (Get-Cpx11GroupMembers $p[1])) -or ((Normalize-Sam $p[1]) -in (Get-Cpx11GroupMembers $p[0]))
+        Check-Health "README: group membership $gm" $ok
+    }
+    foreach ($s in @(Get-CpxVar 'RequiredShares' @())) { if ($s) { Check-Health "README: shared folder $s is still shared" ([bool](Get-SmbShare -Name $s -ErrorAction SilentlyContinue)) } }
+    $gone = @(@(Get-CpxVar 'KeepFiles' @()) | Where-Object { $_ -and "$_" -notmatch '[*?]' -and "$_" -match '^[A-Za-z]:\\' -and -not (Test-Path -LiteralPath $_) })
+    if (@(Get-CpxVar 'KeepFiles' @()).Count) { Check-Health "README: files to keep are still there$(if ($gone.Count) { ' (missing: ' + ($gone -join ', ') + ')' })" ($gone.Count -eq 0) }
+}
+
+# =====================================================================
+# 11O. EXTENSION PACK 12
+# =====================================================================
+Section "11O. Extension Pack 12 (where programs and packages come from, unsafe developer tool settings, programs that were told not to update, newest Windows settings)"
+
+$script:Cpx12Ran = $false
+# Settings files of developer tools (end of the path) and the lines in them that switch a protection off
+$script:Cpx12BadLines = [ordered]@{
+    '\\pip\.ini$'                            = '^\s*(((extra-)?index-url|find-links)\s*[=:]\s*http://|trusted-host\s*[=:])'
+    '\\\.?npmrc$'                            = '^\s*(strict-ssl\s*=\s*false|(@[\w.-]+:)?registry\s*=\s*http://)'
+    '\\(\.gitconfig|gitconfig|git\\config)$' = '^\s*(sslVerify\s*=\s*(false|0|no|off)|(credential\.)?helper\s*=\s*store|(hooksPath|fsmonitor|sshCommand|pager|editor|askPass)\s*=.*([\\/]Temp[\\/]|[\\/]Public[\\/]|powershell|cmd(\.exe)?\s*/c|curl|https?:))'
+    '\\\.condarc$'                           = '^\s*ssl_verify\s*:\s*(false|no)'
+    '\\[._]curlrc$'                          = '^\s*(-k|(--)?insecure)\s*$'
+    '\\\.wgetrc$'                            = '^\s*check_?certificate\s*=\s*(off|no|0|false)'
+    '\\\.gemrc$'                             = '^\s*:ssl_verify_mode:\s*0'
+    '\\\.ssh\\config$'                       = '^\s*(StrictHostKeyChecking\s+(no|off)|PermitLocalCommand\s+yes|UserKnownHostsFile\s+(/dev/null|NUL))\s*$'
+}
+# Settings of VS Code and the editors made from it: safe value of every switch that people turn off
+$script:Cpx12Editor = [ordered]@{
+    'security.workspace.trust.enabled' = 'true'; 'extensions.verifySignature' = 'true'; 'extensions.autoUpdate' = 'true'; 'http.proxyStrictSSL' = 'true'
+    'update.mode' = '"default"'; 'task.allowAutomaticTasks' = '"off"'; 'chat.tools.global.autoApprove' = 'false'; 'chat.tools.autoApprove' = 'false'
+}
+
+function Test-Cpx12BadLine([string]$File, [string]$Line) {
+    foreach ($k in $script:Cpx12BadLines.Keys) { if ($File -match $k) { return ($Line -match $script:Cpx12BadLines[$k]) } }
+    return $false
+}
+
+function Set-Cpx12EditorText([string]$Text) {
+    # Only switches that are already in the file are changed: a missing one has the safe value by itself
+    foreach ($k in $script:Cpx12Editor.Keys) {
+        $Text = [regex]::Replace($Text, '("' + [regex]::Escape($k) + '"\s*:\s*)(true|false|"[^"\r\n]*")', '${1}' + $script:Cpx12Editor[$k])
+    }
+    return $Text
+}
+
+function Update-Cpx12File([string]$Path, [string]$What, [scriptblock]$Change) {
+    # Changes a text file through $Change (text in, text out) after a backup. $true when something was changed.
+    try {
+        $inf = Read-CpxText $Path
+        $new = "$(& $Change $inf.Text)"
+        if (-not $new -or $new -ceq $inf.Text) { return $false }
+        if (-not (Backup-CpxFile $Path 'pack12')) { Add-CpxTodo "$What in $Path must be fixed by hand (no backup could be made)"; return $false }
+        Write-CpxText $Path $inf $new
+        Add-CpxChange 'Tools12' $Path $What 'fixed'
+        return $true
+    } catch { Warn "EXT: $Path could not be changed: $($_.Exception.Message)"; return $false }
+}
+
+function Get-Cpx12Chocolatey([string]$Text) {
+    # Package servers in a Chocolatey configuration that are switched on and are not the official one
+    foreach ($m in [regex]::Matches($Text, '(?is)<source\b[^>]*>')) {
+        $u = [regex]::Match($m.Value, '(?i)\bvalue\s*=\s*"([^"]*)"').Groups[1].Value
+        if ($m.Value -match '(?i)\bdisabled\s*=\s*"true"' -or $u -match '(?i)^https://(community\.|www\.)?chocolatey\.org/' -or (Test-CpxKeepSoftware $u)) { continue }
+        $m.Value
+    }
+}
+
+function Get-Cpx12GallerySources([string]$Text) {
+    # Servers for PowerShell modules other than the official gallery
+    foreach ($m in [regex]::Matches($Text, '(?i)<S N="SourceLocation">([^<]+)</S>')) {
+        $u = $m.Groups[1].Value
+        if ($u -notmatch '(?i)^https://(www\.)?powershellgallery\.com/' -and -not (Test-CpxKeepSoftware $u)) { $u }
+    }
+}
+
+function Get-Cpx12Files([string[]]$Below) {
+    # The given files below every user folder
+    foreach ($u in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue)) {
+        foreach ($b in $Below) { $p = Join-Path $u.FullName $b; if (Test-Path -LiteralPath $p -PathType Leaf) { $p } }
+    }
+}
+
+function Invoke-Cpx12Health {
+    if (-not $script:Cpx12Ran) { return }
+    $bad = @()
+    $cc = "$env:ProgramData\chocolatey\config\chocolatey.config"
+    if (Test-Path -LiteralPath $cc) { $bad += @(Get-Cpx12Chocolatey ([IO.File]::ReadAllText($cc)) | ForEach-Object { 'Chocolatey' }) }
+    foreach ($f in @(Get-Cpx12Files 'AppData\Local\Microsoft\Windows\PowerShell\PowerShellGet\PSRepositories.xml')) { $bad += @(Get-Cpx12GallerySources ([IO.File]::ReadAllText($f))) }
+    Check-Health "EXT packages come from the official servers$(if ($bad.Count) { ' (' + (@($bad | Select-Object -Unique) -join ', ') + ')' })" ($bad.Count -eq 0)
+}
+
+& {
+    $cpx12Run = (-not [bool](Get-CpxVar 'AuditOnly' $false)) -and (-not [bool](Get-CpxVar 'SelfTest' $false))
+    if ($cpx12Run -and -not $script:CpxRan -and -not $script:Cpx7Ran) {
+        $cpx12Run = Confirm-Prompt 'Run Extension Pack 12 (package sources, developer tool settings, switched-off updates, newest Windows settings)?' $true
+    }
+    if (-not $cpx12Run) { return }
+    $script:Cpx12Ran = $true
+    $c12Agg = [bool]$script:CpxAggressive
+
+    # DA. Package managers: a foreign server can put any program on this computer
+    try {
+        $cc = "$env:ProgramData\chocolatey\config\chocolatey.config"
+        if (Test-Path -LiteralPath $cc) {
+            $odd = @(Get-Cpx12Chocolatey ([IO.File]::ReadAllText($cc)))
+            if ($odd.Count -and -not $c12Agg) { Add-CpxTodoList 'Chocolatey gets packages from unknown servers' $odd }
+            [void](Update-Cpx12File $cc 'Chocolatey: unknown servers, missing checksum tests' {
+                param($t)
+                if ($c12Agg) {
+                    foreach ($s in $odd) {
+                        $n = if ($s -match '(?i)\bdisabled\s*=\s*"[^"]*"') { [regex]::Replace($s, '(?i)\bdisabled\s*=\s*"[^"]*"', 'disabled="true"') } else { $s -replace '(?i)^<source\b', '<source disabled="true"' }
+                        $t = $t.Replace($s, $n)
+                    }
+                }
+                foreach ($fe in @(@('checksumFiles', 'true'), @('allowEmptyChecksums', 'false'), @('allowGlobalConfirmation', 'false'))) {
+                    $t = [regex]::Replace($t, "(?i)(<feature\s+name=`"$($fe[0])`"\s+enabled=`")[^`"]*", "`${1}$($fe[1])")
+                }
+                $t
+            })
+        }
+        foreach ($f in @(Get-Cpx12Files 'AppData\Local\Microsoft\Windows\PowerShell\PowerShellGet\PSRepositories.xml')) {
+            $odd = @(Get-Cpx12GallerySources ([IO.File]::ReadAllText($f)))
+            # PowerShell makes a new list with only the official gallery when the file is gone
+            if ($odd.Count) { if (-not $c12Agg -or -not (Move-CpxQuarantine $f "PowerShell modules from $($odd -join ', ')")) { Add-CpxTodo "PowerShell gets modules from $($odd -join ', '): remove it with Unregister-PSRepository" } }
+        }
+        foreach ($f in @(Get-Cpx12Files @('AppData\Roaming\NuGet\NuGet.Config'))) {
+            [void](Update-Cpx12File $f 'NuGet servers without encryption' { param($t) [regex]::Replace($t, '(?i)[ \t]*<add\s+key="[^"]*"\s+value="http://[^"]*"[^>]*/>\r?\n?', '') })
+        }
+        $wg = Get-Command winget.exe -ErrorAction SilentlyContinue
+        if ($wg) {
+            $odd = @(foreach ($l in @(& $wg.Name source export 2>$null)) {
+                if ("$l" -match '"Arg"\s*:\s*"([^"]+)"') { $u = $Matches[1]; if ($u -notmatch '(?i)^https://([\w-]+\.)*(microsoft\.com|windows\.com)(/|$)' -and -not (Test-CpxKeepSoftware $u)) { $u } }
+            })
+            if ($odd.Count) {
+                if ($c12Agg) { & $wg.Name source reset --force 2>$null | Out-Null; Add-CpxChange 'Tools12' 'winget servers' ($odd -join ', ') 'official list' }
+                else { Add-CpxTodoList 'winget gets programs from unknown servers (fix: winget source reset --force)' $odd }
+            }
+        }
+    } catch { Warn "EXT step DA (package sources) error: $($_.Exception.Message)" }
+
+    # DB. Developer tools: checks of certificates, passwords in plain text, commands that start by themselves
+    try {
+        $tf = @(Get-Cpx12Files @('AppData\Roaming\pip\pip.ini', 'pip\pip.ini', '.npmrc', '.gitconfig', '.config\git\config', '.condarc', '.curlrc', '_curlrc', 'AppData\Roaming\_curlrc', '.wgetrc', '.gemrc', '.ssh\config'))
+        $tf += @("$env:ProgramData\pip\pip.ini", "$env:ProgramFiles\Git\etc\gitconfig", "$env:ProgramData\Git\config", "$env:ProgramFiles\nodejs\etc\npmrc") | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+        foreach ($f in $tf) {
+            [void](Update-Cpx12File $f 'Settings that switch protections off' {
+                param($t)
+                $nl = if ($t.Contains("`r`n")) { "`r`n" } else { "`n" }
+                @($t -split '\r?\n' | ForEach-Object { if (Test-Cpx12BadLine $f $_) { "# $_" } else { $_ } }) -join $nl
+            })
+        }
+        foreach ($f in @(Get-Cpx12Files @('Code', 'Code - Insiders', 'VSCodium', 'Cursor' | ForEach-Object { "AppData\Roaming\$_\User\settings.json" }))) {
+            [void](Update-Cpx12File $f 'Editor: folder trust, updates, tasks that start by themselves' { param($t) Set-Cpx12EditorText $t })
+        }
+        if (Get-Cpx7SubKeys 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths' | Where-Object { $_ -eq 'Code.exe' }) { Set-Cpx9Rows 'Tools12' 'HKLM:\SOFTWARE\Policies\Microsoft\VSCode' @('UpdateMode=s:default') }
+        $gc = @(Get-Cpx12Files '.git-credentials')
+        if ($gc.Count) { Add-CpxTodoList 'Git keeps passwords in plain text (delete the file after the Forensics Questions, then use the Windows credential manager)' $gc }
+    } catch { Warn "EXT step DB (developer tools) error: $($_.Exception.Message)" }
+
+    # DC. Programs that were told not to look for updates
+    try {
+        $upd = @(
+            @('AppData\Roaming\Notepad++\config.xml', '(?i)(<GUIConfig name="noUpdate"[^>]*>)\s*yes\s*(</GUIConfig>)', '${1}no${2}'),
+            @('AppData\Roaming\vlc\vlcrc', '(?im)^(\s*qt-updates-notif\s*=\s*)0', '${1}1'),
+            @('AppData\Roaming\FileZilla\filezilla.xml', '(?i)(<Setting name="Update Check"[^>]*>)\s*0\s*(</Setting>)', '${1}1${2}'),
+            @('AppData\Roaming\KeePass\KeePass.config.xml', '(?i)(<CheckForUpdate>)\s*false\s*(</CheckForUpdate>)', '${1}true${2}'),
+            @('AppData\Roaming\LibreOffice\4\user\registrymodifications.xcu', '(?i)(UpdateCheck''\]/Arguments"><prop oor:name="AutoCheckEnabled"[^>]*><value>)false', '${1}true')
+        )
+        foreach ($r in $upd) {
+            foreach ($f in @(Get-Cpx12Files $r[0])) { [void](Update-Cpx12File $f 'Program looks for updates again' { param($t) [regex]::Replace($t, $r[1], $r[2]) }) }
+        }
+        # A trigger of KeePass can write every password to a file when the vault is opened
+        foreach ($f in @(Get-Cpx12Files 'AppData\Roaming\KeePass\KeePass.config.xml')) {
+            if ([IO.File]::ReadAllText($f) -match '(?is)<Trigger>.*?</Trigger>') { Add-CpxTodo "KeePass runs triggers by itself ($f). Look at Tools > Triggers: one that exports the vault or opens an address steals every password" }
+        }
+        if (@(Get-Cpx12Files 'AppData\Roaming\Zoom\bin\Zoom.exe').Count -or (Test-Path -LiteralPath "$env:ProgramFiles\Zoom\bin\Zoom.exe")) { Set-Cpx9Rows 'Tools12' 'HKLM:\SOFTWARE\Policies\Zoom\Zoom Meetings\General' @('EnableClientAutoUpdate=1') }
+    } catch { Warn "EXT step DC (switched-off updates) error: $($_.Exception.Message)" }
+
+    # DD. Newest Windows settings and small ones that no earlier step covers
+    try {
+        $p12 = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows'
+        Set-Cpx9Rows 'Windows12' "$p12\Connect" @('AllowProjectionToPC=0')                    # other devices may not use this screen
+        Set-Cpx9Rows 'Windows12' "$p12\WindowsAI" @('DisableSettingsAgent=1', 'AllowRecallExport=0')
+        Set-Cpx9Rows 'Windows12' 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Features' @('PassiveRemediation=1')
+        # Programs that the maker of the computer hides in the firmware are not started
+        Set-Cpx9Rows 'Windows12' 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' @('DisableWpbtExecution=1')
+        # Links on a shared folder may not lead to files of this computer (the value Windows starts with)
+        Set-Cpx9Rows 'Windows12' 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' @('SymlinkRemoteToLocalEvaluation=0', 'SymlinkRemoteToRemoteEvaluation=0')
+        # A route that stays after a restart can lead update servers or whole networks into nowhere. 0.0.0.0 is the normal gateway.
+        $rt = @(Get-Cpx7ValueNames 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes' | Where-Object { $_ -notlike '0.0.0.0,*' })
+        Add-CpxTodoList 'Fixed network routes (address, mask, gateway): remove unknown ones with: route delete <address>' $rt
+        foreach ($in in @(Get-Cpx7ValueNames 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL')) {
+            $id = "$(Get-CpxRegValue 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL' $in)"
+            if ($id) { Set-CpxRegMin "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\$id\MSSQLServer" 'NumErrorLogs' 12 -Area 'SQL12' }
+        }
+    } catch { Warn "EXT step DD (newest settings) error: $($_.Exception.Message)" }
+
+    Info 'EXT: pack 12 finished'
+}
+
+# =====================================================================
+# 11N. EXTENSION PACK 13
+# =====================================================================
+Section "11N. Extension Pack 13 (add-ons that Windows loads by itself, whole groups with administrator rights in a domain, hidden memberships, remote activation, VPN, standard passwords of server programs, single IIS sites, what domain policies hand out, old server roles)"
+
+$script:Cpx13Ran = $false
+
+function Test-Cpx13Addon([string]$What, [string]$Class, [string]$Key) {
+    # Unhooks an add-on whose file lies in a user or temp folder. An unsigned one is only returned: that is normal for 7-Zip and others.
+    if ($Class -notmatch '^\{[0-9A-Fa-f-]{36}\}$') { return }
+    $dll = "$(Get-CpxRegValue "HKLM:\SOFTWARE\Classes\CLSID\$Class\InprocServer32" '')"
+    if (-not $dll) { return }
+    if ([Environment]::ExpandEnvironmentVariables($dll) -match $script:CpxBadPathRx) { Resolve-CpxBadModule $What $dll $Key; return }
+    if (-not (Test-CpxModuleOk $dll) -and -not (Test-CpxKeepSoftware "$What $dll")) { "$What -> $dll" }
+}
+
+function Get-Cpx13VpnList([string]$Text) {
+    # Name, server and kind of every connection in a Windows phone book
+    foreach ($m in [regex]::Matches($Text, '(?ms)^\[([^\]\r\n]+)\][ \t]*\r?\n(.*?)(?=^\[[^\]\r\n]+\][ \t]*\r?$|\z)')) {
+        $server = [regex]::Match($m.Groups[2].Value, '(?m)^PhoneNumber=([^\r\n]+)').Groups[1].Value
+        "$($m.Groups[1].Value)$(if ($server) { " -> $server" })$(if ($m.Groups[2].Value -match '(?m)^VpnStrategy=[12]\b') { ' (PPTP: its encryption is broken)' })"
+    }
+}
+
+function Get-Cpx13GroupsInside([string]$Group) {
+    # Whole groups that sit inside a powerful group of the domain. Only Domain Admins and Enterprise Admins belong into Administrators.
+    foreach ($m in @(Get-ADGroupMember -Identity $Group -ErrorAction SilentlyContinue)) {
+        if ("$($m.objectClass)" -eq 'group' -and -not ($Group -eq 'S-1-5-32-544' -and "$($m.SID)" -match '-(512|519)$')) { $m }
+    }
+}
+
+function Get-Cpx13SiteFixes([xml]$Config) {
+    # What single IIS sites do worse than the defaults. Cmd = arguments for appcmd; without it, it is only a line for the checklist.
+    $root = '/configuration/system.applicationHost/sites'; $https = @()
+    foreach ($s in @($Config.SelectNodes("$root/site"))) {
+        $n = $s.GetAttribute('name')
+        if ($s.SelectSingleNode("bindings/binding[@protocol='https']")) { $https += $n }
+        if ($s.SelectSingleNode("logFile[@enabled='false']")) { [pscustomobject]@{ What = "Site '$n' did not record its visitors"; Cmd = @('set', 'site', $n, '/logFile.enabled:true') } }
+        if (-not $s.SelectSingleNode("bindings/binding[@protocol='ftp']")) { continue }
+        if ($s.SelectSingleNode("ftpServer/security/authentication/anonymousAuthentication[@enabled='true']")) { [pscustomobject]@{ What = "FTP site '$n' let people in without a password"; Cmd = @('set', 'site', $n, '/ftpServer.security.authentication.anonymousAuthentication.enabled:false') } }
+        if ($s.SelectSingleNode("ftpServer/logFile[@enabled='false']")) { [pscustomobject]@{ What = "FTP site '$n' did not record its visitors"; Cmd = @('set', 'site', $n, '/ftpServer.logFile.enabled:true') } }
+        $hash = "$($Config.SelectSingleNode("$root/siteDefaults/ftpServer/security/ssl/@serverCertHash").Value)"
+        $own = $s.SelectSingleNode('ftpServer/security/ssl/@serverCertHash')
+        if ($own) { $hash = $own.Value }
+        if ($hash -and $s.SelectSingleNode("ftpServer/security/ssl[@controlChannelPolicy='SslRequire' and @dataChannelPolicy='SslRequire']")) { continue }
+        # Requiring encryption without a certificate would lock everybody out, so both are set in one command
+        $cmd = @('set', 'site', $n) + @(if (-not $hash) { '/ftpServer.security.ssl.serverCertHash:{new}' }) + @('/ftpServer.security.ssl.controlChannelPolicy:SslRequire', '/ftpServer.security.ssl.dataChannelPolicy:SslRequire')
+        [pscustomobject]@{ What = "FTP site '$n' took passwords without encryption"; Cmd = $cmd }
+    }
+    foreach ($l in @($Config.SelectNodes('/configuration/location[string-length(@path) > 0]'))) {
+        $p = $l.GetAttribute('path')
+        foreach ($r in @(
+            @("system.webServer/directoryBrowse[@enabled='true']", 'showed visitors the list of its files', '/enabled:false'),
+            @("system.webServer/httpErrors[@errorMode='Detailed']", 'showed visitors the details of errors', '/errorMode:DetailedLocalOnly'),
+            @("system.webServer/httpLogging[@dontLog='true']", 'did not record its visitors', '/dontLog:false'),
+            @("system.webServer/asp[@scriptErrorSentToBrowser='true']", 'showed visitors the errors of its programs', '/scriptErrorSentToBrowser:false'),
+            @("system.webServer/asp[@enableParentPaths='true']", 'let its programs leave the website folder', '/enableParentPaths:false')
+        )) {
+            if ($l.SelectSingleNode($r[0])) { [pscustomobject]@{ What = "'$p' $($r[1])"; Cmd = @('set', 'config', $p, "/section:$(($r[0] -split '\[')[0])", $r[2], '/commit:apphost') } }
+        }
+        if ($l.SelectSingleNode("system.webServer/security/authentication/basicAuthentication[@enabled='true']") -and ($p -split '/')[0] -notin $https) { [pscustomobject]@{ What = "'$p' asks for passwords without encryption (IIS Manager > Authentication > Basic): add an https binding or turn it off"; Cmd = $null } }
+        if ($l.SelectSingleNode("system.ftpServer/security/authorization/add[@accessType='Allow' and contains(@permissions, 'Write') and (@users='*' or @users='?')]")) { [pscustomobject]@{ What = "Everybody may upload files to '$p' (IIS Manager > FTP Authorization Rules): allow only the users of the README"; Cmd = $null } }
+    }
+}
+# Orders in a policy file that attack the computers of the domain or switch their protection off again
+$script:Cpx13GppRx = '(?i)(\\(Users\\Public|PerfLogs|Temp)\\[^"]*?\.(exe|com|scr|bat|cmd|ps1|vbs|js|hta|dll)\b|downloadstring|downloadfile|\biex\b|invoke-webrequest|mshta|certutil.*-urlcache|bitsadmin.*/transfer|\s-e(nc|ncodedcommand)\s|\bnet1?(\.exe)?\s+(user|localgroup)\s|\bnc(at|64)?\.exe|(add|set)-mppreference|new-localuser|' +
+    'name=(DisableAntiSpyware|DisableAntiVirus|DisableRealtimeMonitoring|DisableBehaviorMonitoring|NoAutoUpdate|WDigest|UseLogonCredential|AlwaysInstallElevated)\s.*\bvalue=0*1\b|name=(EnableLUA|EnableFirewall|ConsentPromptBehaviorAdmin|EnableSmartScreen|LimitBlankPasswordUse)\s.*\bvalue=0+\b|' +
+    '(?=.*serviceName=(WinDefend|WdNisSvc|MpsSvc|wuauserv|EventLog|wscsvc|Sense)\b).*(startupType=DISABLED|serviceAction=STOP))'
+
+function Get-Cpx13GppBad([xml]$Doc, [string[]]$Admins) {
+    foreach ($p in @($Doc.SelectNodes('//Properties'))) {
+        $n = $p.ParentNode
+        $txt = (@($p.SelectNodes('.//@*') | ForEach-Object { "$($_.Name)=$($_.Value)" }) + @($p.SelectNodes(".//*[local-name()='Command' or local-name()='Arguments']") | ForEach-Object { " $($_.InnerText) " })) -join ' '
+        if ($txt -match $script:Cpx13GppRx) { [pscustomobject]@{ Node = $n; What = "$($n.LocalName) '$($n.GetAttribute('name'))'" }; continue }
+        if ($p.GetAttribute('groupSid') -ne 'S-1-5-32-544' -and $p.GetAttribute('groupName') -notlike 'Administrators*') { continue }
+        foreach ($m in @($p.SelectNodes("Members/Member[@action='ADD']"))) {
+            if (($m.GetAttribute('name') -split '\\')[-1] -notin $Admins) { [pscustomobject]@{ Node = $m; What = "administrator rights for $($m.GetAttribute('name'))" } }
+        }
+    }
+}
+
+function Set-Cpx13SshMatch([string]$Text) {
+    # Lines below 'Match' win over the general part of sshd_config, so weak ones are switched off there too
+    $m = [regex]::Match($Text, '(?im)^[ \t]*Match[ \t]')
+    if (-not $m.Success) { return $Text }
+    return $Text.Substring(0, $m.Index) + [regex]::Replace($Text.Substring($m.Index), '(?im)^(?=[ \t]*(PermitEmptyPasswords|PermitRootLogin|PermitTunnel|GatewayPorts|X11Forwarding|AllowTcpForwarding|AllowAgentForwarding)[ \t]+(yes|all|clientspecified)\b)', '#')
+}
+
+function Invoke-Cpx13Health {
+    if (-not $script:Cpx13Ran -or -not $script:CpxIsDC) { return }
+    try {
+        $ds = "$((Get-ADDomain -ErrorAction Stop).DomainSID.Value)"
+        $all = @(foreach ($g in "$ds-512", "$ds-519", 'S-1-5-32-544') { Get-Cpx13GroupsInside $g | Where-Object { "$($_.SID)" -match '(^S-1-5-32-54[56]|-51[345])$' } | ForEach-Object { "$($_.Name)" } })
+        Check-Health "EXT no group with all users is a domain administrator$(if ($all.Count) { ' (' + (@($all | Select-Object -Unique) -join ', ') + ')' })" ($all.Count -eq 0)
+    } catch {}
+}
+
+& {
+    $cpx13Run = (-not [bool](Get-CpxVar 'AuditOnly' $false)) -and (-not [bool](Get-CpxVar 'SelfTest' $false))
+    if ($cpx13Run -and -not $script:CpxRan -and -not $script:Cpx7Ran) {
+        $cpx13Run = Confirm-Prompt 'Run Extension Pack 13 (add-ons that load by themselves, groups with administrator rights, remote activation, VPN, standard passwords)?' $true
+    }
+    if (-not $cpx13Run) { return }
+    $script:Cpx13Ran = $true
+    $c13Agg = [bool]$script:CpxAggressive
+    $c13Ctl = 'HKLM:\SYSTEM\CurrentControlSet\Control'
+
+    # EA. Files that Explorer, the browser part of Windows and Windows itself load without being asked
+    try {
+        $cls = 'HKLM:\SOFTWARE\Classes'
+        $plain = @()
+        foreach ($t in '*', 'AllFilesystemObjects', 'Directory', 'Directory\Background', 'Drive', 'Folder', 'lnkfile') {
+            foreach ($h in 'ContextMenuHandlers', 'PropertySheetHandlers', 'DragDropHandlers', 'CopyHookHandlers', 'ColumnHandlers') {
+                foreach ($n in @(Get-Cpx7SubKeys "$cls\$t\shellex\$h")) {
+                    # The class stands in the default value, or it is the name of the key itself
+                    $id = "$(Get-CpxRegValue "$cls\$t\shellex\$h\$n" '')".Trim()
+                    $plain += @(Test-Cpx13Addon "Explorer add-on '$n'" $(if ($id) { $id } else { $n }) "$cls\$t\shellex\$h\$n")
+                }
+            }
+        }
+        foreach ($k in 'Filter', 'Handler') {
+            foreach ($n in @(Get-Cpx7SubKeys "$cls\PROTOCOLS\$k")) { $plain += @(Test-Cpx13Addon "Web page add-on '$n'" "$(Get-CpxRegValue "$cls\PROTOCOLS\$k\$n" 'CLSID')".Trim() "$cls\PROTOCOLS\$k\$n") }
+        }
+        if ($plain.Count) { Add-CpxNote "Add-ons without a signature (often normal, for example 7-Zip): $((@($plain | Select-Object -Unique)) -join '; ')" }
+
+        # Remote calls load this file into every program; the name is always the same
+        $rk = 'HKLM:\SOFTWARE\Microsoft\Rpc\Extensions'
+        foreach ($n in @(Get-Cpx7ValueNames $rk)) {
+            $f = "$(Get-CpxRegValue $rk $n)"
+            if ([Environment]::ExpandEnvironmentVariables($f) -notmatch $script:CpxBadPathRx) { continue }
+            if ($n -eq 'NdrOleExtDLL') { Set-CpxReg $rk $n 'combase.dll' 'String' -Area 'Persistence13' } else { Resolve-CpxBadModule "Remote calls ($n)" $f $rk $n 'Persistence13' }
+        }
+        # Windows files on this list are taken from the folder of the program first: a planted copy wins
+        $sm = "$c13Ctl\Session Manager"
+        $ex = @(Get-CpxRegValue $sm 'ExcludeFromKnownDlls' | ForEach-Object { $_ } | Where-Object { "$_".Trim() })
+        if ($ex.Count) { if ($c13Agg) { Set-CpxReg $sm 'ExcludeFromKnownDlls' @() 'MultiString' -Area 'Persistence13' } else { Add-CpxTodo "Windows files that programs may replace with a copy of their own (Session Manager, ExcludeFromKnownDlls): $($ex -join ', ')" } }
+        # The buttons on the Tools tab of a drive start these programs
+        foreach ($r in @(@('cleanuppath', 'cleanmgr.exe /D %c'), @('DefragPath', 'dfrgui.exe'), @('BackupPath', 'sdclt.exe'))) {
+            $p = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\MyComputer\$($r[0])"
+            $v = [Environment]::ExpandEnvironmentVariables("$(Get-CpxRegValue $p '')").Trim('"', ' ')
+            if ($v -and $v -notmatch "(?i)\\System32\\$([regex]::Escape(($r[1] -split ' ')[0]))\b") { Set-CpxReg $p '' "%SystemRoot%\System32\$($r[1])" 'ExpandString' -Area 'Persistence13' }
+        }
+        # Search loads these files for every language
+        foreach ($l in @(Get-Cpx7SubKeys "$c13Ctl\ContentIndex\Language")) {
+            foreach ($n in 'DLLOverridePath', 'StemmerDLLPathOverride', 'WBDLLPathOverride') {
+                $f = "$(Get-CpxRegValue "$c13Ctl\ContentIndex\Language\$l" $n)"
+                if ([Environment]::ExpandEnvironmentVariables($f) -match $script:CpxBadPathRx) { Resolve-CpxBadModule "Search, language $l" $f "$c13Ctl\ContentIndex\Language\$l" $n 'Persistence13' }
+            }
+        }
+        # The DHCP server hands every packet to this file
+        $dh = 'HKLM:\SYSTEM\CurrentControlSet\Services\DHCPServer\Parameters'
+        $co = @(Get-CpxRegValue $dh 'CalloutDlls' | ForEach-Object { $_ } | Where-Object { "$_".Trim() -and ("$_" -match $script:CpxBadPathRx -or -not (Test-CpxModuleOk "$_")) -and -not (Test-CpxKeepSoftware "$_") })
+        if ($co.Count) { if ($c13Agg) { Set-CpxReg $dh 'CalloutEnabled' 0 -Area 'Persistence13' } else { Add-CpxTodo "The DHCP server loads an unknown file: $($co -join ', ')" } }
+        # Name lookups go through these files. Removing one by hand can cut the network, so this is only reported.
+        foreach ($c in 'Catalog_Entries', 'Catalog_Entries64') {
+            $ck = "HKLM:\SYSTEM\CurrentControlSet\Services\WinSock2\Parameters\NameSpace_Catalog5\$c"
+            foreach ($n in @(Get-Cpx7SubKeys $ck)) {
+                $f = "$(Get-CpxRegValue "$ck\$n" 'LibraryPath')"
+                if ($f -and ([Environment]::ExpandEnvironmentVariables($f) -match $script:CpxBadPathRx -or -not (Test-CpxModuleOk $f))) { Add-CpxTodo "Every name lookup runs through the unknown file $f. Fix: netsh winsock reset, then restart" }
+            }
+        }
+    } catch { Warn "EXT step EA (add-ons that load by themselves) error: $($_.Exception.Message)" }
+
+    # EB. Domain: administrator rights that the list of single members does not show
+    if ($script:CpxIsDC) {
+        try {
+            $dom = Get-ADDomain -ErrorAction Stop
+            $ds = "$($dom.DomainSID.Value)"
+            $ok = @(@(Get-CpxVar 'AuthorizedAdmins' @()) + @(Get-CpxVar 'ServiceAccounts' @()) + "$env:USERNAME" | Where-Object { $_ } | ForEach-Object { "$_".Trim() })
+            $pairs = @(Get-CpxVar 'RequiredGroupMemberships' @())
+            foreach ($gs in "$ds-512", "$ds-518", "$ds-519", "$ds-520", 'S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551', 'DnsAdmins') {
+                $in = @(Get-Cpx13GroupsInside $gs)
+                if (-not $in.Count) { continue }
+                $gn = "$((Get-ADGroup -Identity $gs -ErrorAction Stop).Name)"
+                foreach ($m in $in) {
+                    if ($pairs -contains "$($m.SamAccountName):$gn" -or $pairs -contains "$($gn):$($m.SamAccountName)") { continue }
+                    $who = @(Get-ADGroupMember -Identity $m.SamAccountName -Recursive -ErrorAction SilentlyContinue | Where-Object { "$($_.objectClass)" -eq 'user' -and "$($_.SID)" -notmatch '-500$' } | ForEach-Object { "$($_.SamAccountName)" })
+                    $odd = @($who | Where-Object { $_ -notin $ok })
+                    $everybody = "$($m.SID)" -match '(^S-1-5-32-54[56]|-51[345])$'
+                    if (-not $everybody -and -not $odd.Count) { continue }
+                    if (-not $c13Agg -or (-not $everybody -and -not (Get-CpxVar 'ListsProvided' $false))) { Add-CpxTodo "The group '$($m.Name)' is inside '$gn', so these users have its rights: $($odd -join ', ')"; continue }
+                    try {
+                        # Administrators of the README keep their rights by name
+                        if ($gs -match '-(512|544)$') {
+                            $direct = @(Get-ADGroupMember -Identity $gs -ErrorAction Stop | ForEach-Object { "$($_.SamAccountName)" })
+                            foreach ($k in @($who | Where-Object { $_ -in $ok -and $_ -notin $direct })) { Add-ADGroupMember -Identity $gs -Members $k -ErrorAction Stop }
+                        }
+                        Remove-ADGroupMember -Identity $gs -Members $m.SamAccountName -Confirm:$false -ErrorAction Stop
+                        Add-CpxChange 'AD13' "Took the whole group '$($m.Name)' out of '$gn'" "$($odd.Count) user(s) had its rights" 'removed'
+                    } catch { Add-CpxTodo "Take the group '$($m.Name)' out of '$gn' by hand: $($_.Exception.Message)" }
+                }
+            }
+            # The primary group is not in the member list, and a member cannot be removed while the group is the primary one
+            $map = @()
+            foreach ($u in @(Get-ADUser -Filter * -Properties primaryGroupID, altSecurityIdentities -ErrorAction Stop)) {
+                $sam = "$($u.SamAccountName)"; $pg = "$($u.primaryGroupID)"
+                if (@($u.altSecurityIdentities | Where-Object { $_ }).Count) { $map += "$sam ($(@($u.altSecurityIdentities) -join ', '))" }
+                if ($pg -notin '498', '512', '516', '518', '519', '520', '521' -or $sam -in $ok -or "$($u.SID)" -match '-500$') { continue }
+                if (-not $c13Agg) { Add-CpxTodo "$sam has the hidden primary group $pg (512 = Domain Admins, 516 = Domain Controllers): change it to Domain Users"; continue }
+                try {
+                    Add-ADGroupMember -Identity "$ds-513" -Members $sam -ErrorAction SilentlyContinue
+                    Set-ADUser -Identity $sam -Replace @{ primaryGroupID = 513 } -ErrorAction Stop
+                    Remove-ADGroupMember -Identity "$ds-$pg" -Members $sam -Confirm:$false -ErrorAction Stop
+                    Add-CpxChange 'AD13' "Hidden membership of $sam" "primary group $pg" 'Domain Users'
+                } catch { Add-CpxTodo "$sam has the hidden primary group $pg. Change it to Domain Users (Member Of tab), then remove the other one: $($_.Exception.Message)" }
+            }
+            Add-CpxTodoList 'Accounts that also accept a certificate or an outside logon (altSecurityIdentities). Clear it in the Attribute Editor unless they use smart cards' $map
+
+            # A policy object can take its files from another computer
+            foreach ($g in @(Get-ADObject -LDAPFilter '(objectClass=groupPolicyContainer)' -Properties displayName, gPCFileSysPath -ErrorAction SilentlyContinue)) {
+                $good = "\\$($dom.DNSRoot)\sysvol\$($dom.DNSRoot)\Policies\$($g.Name)"
+                if (-not $g.gPCFileSysPath -or "$($g.gPCFileSysPath)" -ieq $good) { continue }
+                if ($c13Agg -and (Test-Path -LiteralPath $good)) { try { Set-ADObject -Identity $g.DistinguishedName -Replace @{ gPCFileSysPath = $good } -ErrorAction Stop; Add-CpxChange 'AD13' "Files of the policy '$($g.displayName)'" "$($g.gPCFileSysPath)" $good; continue } catch {} }
+                Add-CpxTodo "The policy '$($g.displayName)' takes its files from $($g.gPCFileSysPath) instead of SYSVOL"
+            }
+            if (Get-Command Get-ADServiceAccount -ErrorAction SilentlyContinue) {
+                $rd = @(foreach ($s in @(Get-ADServiceAccount -Filter * -Properties PrincipalsAllowedToRetrieveManagedPassword -ErrorAction SilentlyContinue)) {
+                    foreach ($dn in @($s.PrincipalsAllowedToRetrieveManagedPassword | Where-Object { $_ })) {
+                        if ("$dn" -match '^CN=(Domain Users|Domain Computers|Users|S-1-1-0|S-1-5-11),' -or "$((Get-ADObject -Identity "$dn" -ErrorAction SilentlyContinue).ObjectClass)" -eq 'user') { "$($s.Name): $dn" }
+                    }
+                })
+                Add-CpxTodoList 'Who can read the password of a managed service account (only the computers that run the service should)' $rd
+            }
+            # A certificate authority on this list can make a valid logon card for anybody
+            $pk = "CN=Public Key Services,CN=Services,$((Get-ADRootDSE -ErrorAction Stop).configurationNamingContext)"
+            $own = @(foreach ($e in @(Get-ADObject -LDAPFilter '(objectClass=pKIEnrollmentService)' -SearchBase "CN=Enrollment Services,$pk" -Properties cACertificate -ErrorAction SilentlyContinue)) { foreach ($b in @($e.cACertificate)) { if ($b) { (New-Object Security.Cryptography.X509Certificates.X509Certificate2 (, [byte[]]$b)).Thumbprint } } })
+            $odd = @(foreach ($e in @(Get-ADObject -LDAPFilter '(cn=NTAuthCertificates)' -SearchBase $pk -Properties cACertificate -ErrorAction SilentlyContinue)) { foreach ($b in @($e.cACertificate)) { if ($b) { $xc = New-Object Security.Cryptography.X509Certificates.X509Certificate2 (, [byte[]]$b); if ($xc.Thumbprint -notin $own) { "$($xc.Subject) $($xc.Thumbprint)" } } } })
+            Add-CpxTodoList 'Certificate authorities that can log anybody on, but do not belong to this domain (check: certutil -viewstore -enterprise NTAuth)' $odd
+        } catch { Warn "EXT step EB (domain rights) error: $($_.Exception.Message)" }
+    }
+
+    # EC. Remote activation, encryption, certificates, firewall, VPN
+    try {
+        # Programs on other computers must sign what they start here
+        Set-Cpx9Rows 'Network13' 'HKLM:\SOFTWARE\Microsoft\Ole\AppCompat' @('RequireIntegrityActivationAuthenticationLevel=1', 'RaiseActivationAuthenticationLevel=2')
+        foreach ($s in 'Client', 'Server') { Set-Cpx9Rows 'Crypto13' "$c13Ctl\SecurityProviders\SCHANNEL\Protocols\DTLS 1.0\$s" @('Enabled=0', 'DisabledByDefault=1') }
+        Set-CpxReg 'HKLM:\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002' 'EccCurves' @('NistP384', 'NistP256') 'MultiString' -Area 'Crypto13'
+        # Windows fetches the lists of trusted and of stolen certificates by itself, unless somebody stopped it
+        $ar = 'HKLM:\SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot'
+        foreach ($r in @(@('DisableRootAutoUpdate', 1), @('EnableDisallowedCertAutoUpdate', 0))) { if ("$(Get-CpxRegValue $ar $r[0])" -eq "$($r[1])") { Remove-CpxRegValue $ar $r[0] 'Crypto13' } }
+        Set-Cpx9Rows 'Defender13' 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender' @('ServiceKeepAlive=1')
+        Set-Cpx9Rows 'Defender13' 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection' @('DisableScanOnRealtimeEnable=0')
+        # The certificate of a virus scanner on the list of forbidden ones stops that scanner
+        foreach ($cr in @(Get-ChildItem 'Cert:\LocalMachine\Disallowed' -ErrorAction SilentlyContinue | Where-Object { "$($_.Subject)" -match '(?i)Avast|AVG Tech|Malwarebytes|Kaspersky|ESET|Symantec|Trend Micro|Bitdefender|Sophos|McAfee|Panda|Avira|F-Secure|Webroot|Emsisoft' })) {
+            if ($c13Agg) { try { Remove-Item -LiteralPath $cr.PSPath -Force -ErrorAction Stop; Add-CpxChange 'Crypto13' 'A virus scanner was on the list of forbidden certificates' "$($cr.Subject)" 'removed'; continue } catch {} }
+            Add-CpxTodo "A virus scanner is on the list of forbidden certificates (certlm.msc > Untrusted Certificates): $($cr.Subject)"
+        }
+        $weak = @(foreach ($cr in @(Get-ChildItem 'Cert:\LocalMachine\My' -ErrorAction SilentlyContinue | Where-Object { $_.HasPrivateKey })) {
+            $why = @()
+            if ($cr.NotAfter -lt (Get-Date)) { $why += "ran out on $($cr.NotAfter.ToString('yyyy-MM-dd'))" }
+            if ("$($cr.SignatureAlgorithm.FriendlyName)" -match '(?i)^(md5|sha1)') { $why += "weak signature $($cr.SignatureAlgorithm.FriendlyName)" }
+            if ("$($cr.PublicKey.Oid.FriendlyName)" -eq 'RSA' -and $cr.PublicKey.Key.KeySize -lt 2048) { $why += "short key $($cr.PublicKey.Key.KeySize)" }
+            if ($why.Count) { "$($cr.Subject): $($why -join ', ')" }
+        })
+        Add-CpxTodoList 'Weak certificates of this computer (make new ones if a website or service uses them)' $weak
+        # Rules that also let in traffic through a tunnel around the router. Rules of Windows itself have a group and stay.
+        if (Get-Command Set-NetFirewallRule -ErrorAction SilentlyContinue) {
+            foreach ($r in @(Get-NetFirewallRule -Direction Inbound -Enabled True -Action Allow -ErrorAction SilentlyContinue | Where-Object { -not $_.Group -and "$($_.EdgeTraversalPolicy)" -notin '', 'Block' -and "$($_.DisplayName)" -notmatch 'CCS|CyberPatriot' })) {
+                try { Set-NetFirewallRule -Name $r.Name -EdgeTraversalPolicy Block -ErrorAction Stop; Add-CpxChange 'Firewall13' "Rule '$($r.DisplayName)': traffic through tunnels" "$($r.EdgeTraversalPolicy)" 'blocked' } catch {}
+            }
+        }
+        $pbk = 'Microsoft\Network\Connections\Pbk\rasphone.pbk'
+        $vpn = @(foreach ($f in @("$env:ProgramData\$pbk") + @(Get-Cpx12Files "AppData\Roaming\$pbk")) { if (Test-Path -LiteralPath $f -PathType Leaf) { Get-Cpx13VpnList ([IO.File]::ReadAllText($f)) } })
+        Add-CpxTodoList 'VPN connections: remove the ones the README does not name (Settings > Network > VPN)' $vpn
+    } catch { Warn "EXT step EC (remote activation, certificates, VPN) error: $($_.Exception.Message)" }
+
+    # ED. Server programs that still have the password of the maker, or none
+    try {
+        $sd = $env:SystemDrive; $pf = "$env:ProgramFiles*"
+        foreach ($r in @(
+            @('Icecast still uses the password hackme', '(?i)<(source|relay|admin)-password>\s*hackme\s*<', @("$pf\Icecast*\icecast.xml", "$sd\Icecast*\icecast.xml")),
+            @('ActiveMQ still uses admin/admin', '(?im)^\s*admin\s*[:=]\s*admin\b', @("$pf\*activemq*\conf\*.properties", "$sd\*activemq*\conf\*.properties")),
+            @('hMailServer has no administrator password (hMailServer Administrator > Settings > Advanced)', '(?im)^\s*AdministratorPassword\s*=\s*\r?$', @("$pf\hMailServer\Bin\hMailServer.INI")),
+            @('NSClient++ has a short password', '(?im)^\s*password\s*=\s*\S{0,9}\s*\r?$', @("$pf\NSClient++\nsclient.ini")),
+            @('The Zabbix agent answers every computer (line Server=)', '(?im)^\s*Server\s*=.*(0\.0\.0\.0/0|::/0)', @("$pf\Zabbix Agent*\zabbix_agent*.conf", "$sd\zabbix*\*.conf", "$sd\zabbix*\conf\*.conf")),
+            @('Splunk keeps its first password in a file', '(?im)^\s*PASSWORD\s*=\s*\S', @("$pf\Splunk*\etc\system\local\user-seed.conf"))
+        )) {
+            foreach ($f in @(Get-ChildItem -Path $r[2] -File -ErrorAction SilentlyContinue)) { if ((Read-CpxText $f.FullName).Text -match $r[1]) { Add-CpxTodo "$($r[0]): $($f.FullName)" } }
+        }
+        foreach ($f in @(Get-ChildItem -Path "$pf\hMailServer\Bin\hMailServer.INI" -File -ErrorAction SilentlyContinue)) {
+            # Every user could read the password of its database here
+            & icacls.exe $f.FullName /inheritance:d /Q 2>$null | Out-Null
+            & icacls.exe $f.FullName /remove:g '*S-1-5-32-545' '*S-1-5-11' '*S-1-1-0' '*S-1-15-2-1' '*S-1-15-2-2' /Q 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { Add-CpxChange 'Apps13' $f.FullName 'every user could read it' 'administrators only' }
+            Add-CpxTodo 'hMailServer Administrator: Settings > Advanced > Auto-ban on; SMTP > RFC compliance > no plain text logon; IP Ranges > Internet > all four boxes "Require SMTP authentication" on; every account needs a strong password'
+        }
+    } catch { Warn "EXT step ED (standard passwords of server programs) error: $($_.Exception.Message)" }
+
+    # EE. IIS: a site keeps the settings its wizard wrote, and those win over the defaults that were set before
+    try {
+        $ac = Join-Path $script:CpxSys32 'inetsrv\appcmd.exe'; $ah = Join-Path $script:CpxSys32 'inetsrv\config\applicationHost.config'
+        if ((Test-Path -LiteralPath $ac) -and (Test-Path -LiteralPath $ah)) {
+            $thumb = ''; $noCert = $false
+            foreach ($f in @(Get-Cpx13SiteFixes ([xml][IO.File]::ReadAllText($ah)))) {
+                if (-not $f.Cmd -or -not $c13Agg) { Add-CpxTodo $f.What; continue }
+                try {
+                    $cmd = @($f.Cmd)
+                    if ($cmd -like '*{new}') {
+                        if (-not $thumb) { $thumb = "$((New-SelfSignedCertificate -DnsName $env:COMPUTERNAME -CertStoreLocation 'Cert:\LocalMachine\My' -ErrorAction Stop).Thumbprint)" }
+                        if (-not $thumb) { throw 'no certificate' }
+                        $cmd = @($cmd | ForEach-Object { $_.Replace('{new}', $thumb) })
+                        Add-CpxNote "$($f.What): it now has a certificate made by this computer. FTP programs must connect with 'explicit TLS' and accept it."
+                    }
+                    & $ac @cmd 2>&1 | Out-Null
+                    if ($LASTEXITCODE -ne 0) { throw "appcmd $LASTEXITCODE" }
+                    Add-CpxChange 'IIS13' $f.What 'weak' 'fixed'
+                } catch { if ($f.Cmd -like "*{new}") { $noCert = $true }; Add-CpxTodo "$($f.What). Fix it in IIS Manager ($($_.Exception.Message))" }
+            }
+            # The same for FTP sites made later. Not when a site is still without a certificate: nobody could sign in there any more.
+            if ($c13Agg -and -not $noCert -and (Get-Service -Name FTPSVC -ErrorAction SilentlyContinue)) {
+                & $ac set config /section:system.applicationHost/sites /siteDefaults.ftpServer.security.ssl.controlChannelPolicy:SslRequire /siteDefaults.ftpServer.security.ssl.dataChannelPolicy:SslRequire /commit:apphost 2>&1 | Out-Null
+                if ($LASTEXITCODE -eq 0) { Add-CpxChange 'IIS13' 'FTP needs encryption, also on new sites' '' 'required' }
+            }
+        }
+    } catch { Warn "EXT step EE (IIS sites) error: $($_.Exception.Message)" }
+    # EF. Domain: what the policies hand out to every computer, and departments that the policies do not reach
+    if ($script:CpxIsDC) {
+        try {
+            $lists = [bool](Get-CpxVar 'ListsProvided' $false)
+            $adm = @(@(Get-CpxVar 'AuthorizedAdmins' @()) + @(Get-CpxVar 'ServiceAccounts' @()) + "$env:USERNAME" + 'Domain Admins' + 'Enterprise Admins' + 'Administrator' | Where-Object { $_ } | ForEach-Object { "$_".Trim() })
+            $sv = [Environment]::ExpandEnvironmentVariables("$(Get-CpxRegValue 'HKLM:\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters' 'SysVol')")
+            if (-not $sv -or -not (Test-Path -LiteralPath $sv)) { $sv = Join-Path $env:windir 'SYSVOL\sysvol' }
+            $gives = @()
+            foreach ($f in @(Get-ChildItem -Path "$sv\*\Policies\*\*\Preferences\*\*.xml" -File -ErrorAction SilentlyContinue)) {
+                try {
+                    $inf = Read-CpxText $f.FullName
+                    $doc = New-Object Xml.XmlDocument; $doc.XmlResolver = $null; $doc.PreserveWhitespace = $true; $doc.LoadXml($inf.Text)
+                    $gone = @()
+                    foreach ($b in @(Get-Cpx13GppBad $doc $adm)) {
+                        if (-not $c13Agg -or ($b.Node.LocalName -eq 'Member' -and -not $lists) -or (Test-CpxKeepSoftware $b.What)) { Add-CpxTodo "A domain policy hands out $($b.What): $($f.FullName)"; continue }
+                        [void]$b.Node.ParentNode.RemoveChild($b.Node); $gone += $b.What
+                    }
+                    if ($gone.Count) {
+                        if (-not (Backup-CpxFile $f.FullName 'gpp13')) { throw 'no backup could be made' }
+                        Write-CpxText $f.FullName $inf $doc.OuterXml
+                        foreach ($g in $gone) { Add-CpxChange 'GPO13' "Handed out by a domain policy ($($f.FullName))" $g 'removed' }
+                        Add-CpxTodo "A domain policy handed out $($gone -join ', '). Look for the same thing on the other computers of the domain"
+                    }
+                    foreach ($n in @($doc.SelectNodes("//*[Properties and (starts-with(local-name(), 'Task') or starts-with(local-name(), 'ImmediateTask') or local-name()='User')]"))) { $gives += "$($n.LocalName) '$($n.GetAttribute('name'))' in $($f.FullName)" }
+                } catch { Add-CpxTodo "Look at this policy file by hand: $($f.FullName) ($($_.Exception.Message))" }
+            }
+            Add-CpxTodoList 'Tasks and accounts that domain policies hand out. Remove what the README does not explain (Group Policy Management > Preferences)' $gives
+            foreach ($o in @(Get-ADObject -LDAPFilter '(gPOptions=1)' -ErrorAction SilentlyContinue)) {
+                if (-not $c13Agg) { Add-CpxTodo "Domain policies do not reach $($o.DistinguishedName): Group Policy Management > right click > Block Inheritance off"; continue }
+                try { Set-ADObject -Identity $o.DistinguishedName -Replace @{ gPOptions = 0 } -ErrorAction Stop; Add-CpxChange 'GPO13' "Domain policies reach $($o.DistinguishedName)" 'blocked' 'yes' } catch { Add-CpxTodo "Block Inheritance is on for $($o.DistinguishedName): $($_.Exception.Message)" }
+            }
+        } catch { Warn "EXT step EF (domain policy files) error: $($_.Exception.Message)" }
+    }
+
+    # EG. Old server roles that nobody asked for, SSH exceptions, small web and remote settings
+    try {
+        $ssh = Join-Path $env:ProgramData 'ssh\sshd_config'
+        if ((Test-Path -LiteralPath $ssh) -and $c13Agg -and (Update-Cpx12File $ssh "weak settings below 'Match'" { param($t) Set-Cpx13SshMatch $t }) -and "$((Get-Service -Name sshd -ErrorAction SilentlyContinue).Status)" -eq 'Running') { Restart-Service -Name sshd -ErrorAction SilentlyContinue }
+        # 2 = no answer of this computer names its web software
+        Set-Cpx9Rows 'Web13' 'HKLM:\SYSTEM\CurrentControlSet\Services\HTTP\Parameters' @('DisableServerHeader=2', 'AllowRestrictedChars=0')
+        $ra = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Terminal Server\TSAppAllowList'
+        if ("$(Get-CpxRegValue $ra 'fDisabledAllowList')" -eq '1') { Set-CpxReg $ra 'fDisabledAllowList' 0 -Area 'RemoteDesktop13' }
+
+        if (Get-Command Uninstall-WindowsFeature -ErrorAction SilentlyContinue) {
+            $roles = [ordered]@{
+                'FS-NFS-Service' = 'NFS', 'NfsService'; 'SMTP-Server' = 'SMTP', 'SMTPSVC'; 'Print-LPD-Service' = , 'LPDSVC'; 'LPR-Port-Monitor' = , 'LPDSVC'; 'Print-Internet' = 'IPP', 'Internet Printing'; 'Internet-Print-Client' = 'IPP', 'Internet Printing'
+                'PNRP' = , 'PNRPsvc'; 'CMAK' = , 'RasMan'; 'MSMQ' = , 'MSMQ'; 'Direct-Play' = , 'Direct-Play'; 'Remote-Assistance' = , 'Remote Assistance'; 'BITS-Compact-Server' = , 'BITS-Compact-Server'; 'Fax' = , 'Fax'; 'WebDAV-Redirector' = 'WebDAV', 'WebClient'
+            }
+            $go = @(Get-WindowsFeature -Name @($roles.Keys) -ErrorAction SilentlyContinue | Where-Object { $_.Installed } | ForEach-Object { "$($_.Name)" } | Where-Object { -not (Test-CpxKeep $_) -and -not (Test-CpxKeepSoftware $_) -and -not @($roles[$_] | Where-Object { Test-CpxKeep $_ }).Count })
+            if ($go.Count -and -not $c13Agg) { Add-CpxTodo "Server roles that are rarely needed: $($go -join ', '). Remove them in Server Manager if the README does not name them" }
+            elseif ($go.Count) {
+                Info "Removing server roles (can take some minutes): $($go -join ', ')"
+                foreach ($r in $go) { try { [void](Uninstall-WindowsFeature -Name $r -ErrorAction Stop); Add-CpxChange 'Roles13' "Server role $r" 'installed' 'removed' } catch { Add-CpxTodo "Remove the server role $r in Server Manager: $($_.Exception.Message)" } }
+            }
+        }
+    } catch { Warn "EXT step EG (server roles, SSH) error: $($_.Exception.Message)" }
+
+    Info 'EXT: pack 13 finished'
+}
+
+$script:CpxExtrasRan = $script:Cpx2Ran -or $script:Cpx3Ran -or $script:Cpx4Ran -or $script:Cpx5Ran -or $script:Cpx6Ran -or $script:Cpx7Ran -or $script:Cpx8Ran -or $script:Cpx9Ran -or $script:Cpx10Ran -or $script:Cpx11Ran -or $script:Cpx12Ran -or $script:Cpx13Ran
 
 
 # ---------------------------------------------------------------------
@@ -12517,6 +15465,7 @@ if ($script:CpxRan -or $script:CpxExtrasRan) { Update-CpxChecklist }
 if (Get-Command Invoke-CpxSafetyCheck -ErrorAction SilentlyContinue) { Invoke-CpxSafetyCheck }
 Save-CpxCheckResults
 if (Get-Command Start-CpxUpdateAll -ErrorAction SilentlyContinue) { Start-CpxUpdateAll }
+if (Get-Command Start-CpWindowsUpdate -ErrorAction SilentlyContinue) { Start-CpWindowsUpdate }
 Write-Host "Health Check Summary: $pCount PASS | $fCount FAIL | $sCount SKIP" -ForegroundColor Green
 if ($script:FailList.Count -gt 0) {
     Write-Host "`nFAILED CHECKS - fix these manually or inspect logs before the round ends:" -ForegroundColor Red

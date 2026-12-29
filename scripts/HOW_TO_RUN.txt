@@ -59,9 +59,12 @@ computer. They make big system changes.
  STEP 2 - BEFORE YOU RUN IT
 ------------------------------------------------------------------------------
 
-  1. Answer and SAVE every Forensics Question first. The scripts delete
-     unauthorized users, media files (music, videos) and programs that a
-     question may ask about.
+  1. Look at the Forensics Questions on the desktop. Answer and SAVE the
+     easy ones now. The script helps with the others: it looks for the
+     answers while you type in the README details (Step 6). ALL answers must
+     be saved before you type y at the last question. After that the script
+     deletes unauthorized users, media files (music, videos) and programs
+     that a question may ask about.
   2. Open the README and keep it open. Have these ready:
        - the authorized USERS and the authorized ADMINISTRATORS
        - the critical services (for example SSH, FTP, Samba/SMB, web server,
@@ -177,9 +180,23 @@ computer. They make big system changes.
 ------------------------------------------------------------------------------
 
   Check the image README before you approve any change. The normal
-  interactive run asks for confirmation once after the summary. (The Server
-  script also asks at the very start: type YES once the Forensics Questions
-  are answered and saved.)
+  interactive run asks for confirmation once after the summary.
+
+  FORENSICS QUESTIONS - HELP FROM THE SCRIPT
+    While you type, the script reads the computer without changing it. It
+    decodes hidden messages, works out hashes, finds media files, logins,
+    hidden files and much more. Then it writes what it found below each
+    question in one file:
+        Windows: C:\CP-Notes\Forensics\ANSWER-HINTS.txt
+        Linux:   sudo less /var/log/cp-ext/forensics/ANSWER-HINTS.txt
+    When the script says the hints are ready, open that file in a second
+    window, just before the last question ("Start hardening?"). They are
+    hints and can be wrong, so check each one. Type and save the answers in
+    the question files yourself. THEN type y.
+    The other files in that folder hold everything that was collected. They
+    stay there, in case you need them later.
+    Only the hints and no changes (Ubuntu and Mint):
+        sudo bash UbuntuMegaScript.sh --forensics-only
 
   USERS
     Fastest: copy the whole account list out of the README (administrators
@@ -223,14 +240,16 @@ computer. They make big system changes.
   GROUPS - only if the README says to create or fill a group:
       Windows: user:group           alice:Accounting, bob:Remote Desktop Users
       Linux:   group:user1,user2    accounting:alice,bob;developers:carol
-  Missing groups are created.
+  Missing groups are created. With one user both orders work.
 
   SHARED FOLDERS (Windows, only asked if the image has some) - type the ones
   the README says to keep. The others are removed.
 
   PROGRAMS TO KEEP - programs the README says to keep or install, for
-  example Firefox, Thunderbird, Notepad++. Hacking tools and games are
-  removed anyway.
+  example Firefox, Thunderbird, Notepad++. Type every program the README
+  names. The script removes hundreds of known hacking tools, games, file
+  sharing, chat and remote control programs by itself, and only the names
+  you type here are safe from that.
 
   PROGRAMS THAT ARE NOT ALLOWED - the script lists the programs somebody
   added to the image, with a number in front of each. Type the numbers of
@@ -265,6 +284,11 @@ computer. They make big system changes.
      Lines with FAIL, CHECK or STILL BROKEN: fix them BEFORE you restart or
      close the last terminal, or go back to the snapshot.
      Do not restart while updates run in the background (point 3).
+
+     Then look for the lines that start with "README:" in the final check.
+     The script reads your README answers back from the system there: are
+     all listed accounts on, are the groups filled, are the files to delete
+     gone? FAIL means that one is not done. Fix those first by hand.
 
      Try a second sign-in before closing the first session. Test the services
      required by the README from an authorized client. Check these first.
@@ -303,6 +327,9 @@ computer. They make big system changes.
      - Try a required file share and an FTP transfer with the intended user.
        Aggressive mode restricts permissions on new vsftpd uploads and
        disables FTP permission changes. Check guest access if required.
+       FTP on Windows (IIS) now asks for encryption: choose "explicit TLS" in
+       the FTP program. To allow plain FTP again: IIS Manager > the FTP site >
+       FTP SSL Settings > Allow SSL.
      - Check required browser workflows, especially multiple downloads,
        site clipboard access and hardware access. Look at chrome://policy
        or edge://policy to see which policies took effect. On Windows,
@@ -342,17 +369,21 @@ computer. They make big system changes.
                 Restarting earlier can leave Linux unable to start.
        Windows: C:\CP-Notes\wu-install.log      (Windows and Office)
                 CP_WINDOWS_UPDATES_DONE            everything worked
-                CP_WINDOWS_UPDATES_RESTART_NEEDED  restart the VM, then run
-                                                   the command below
+                CP_WINDOWS_UPDATES_RESTART_NEEDED  restart the VM; the rest
+                                                   follows by itself
                 CP_WINDOWS_UPDATES_REVIEW          open Settings > Windows
                                                    Update and finish there
                 C:\CP-Notes\app-updates-all.log  (all other programs)
                 CP_ALL_APPS_DONE    everything worked
                 CP_ALL_APPS_REVIEW  the log lists the programs you have to
                                     update by hand (Help > Check for updates)
-     Windows often finds more updates after a restart. Start the update
-     again in an Administrator PowerShell until the log says DONE:
+     Windows often finds more updates after a restart. The update goes on
+     by itself two minutes after the start; look into the log again until
+     it says DONE. The script never restarts the VM: you choose when.
+     To start it by hand, in an Administrator PowerShell:
          powershell -ExecutionPolicy Bypass -File C:\CP-Notes\wu-install.ps1
+     If Windows has no winget, the program that updates other programs, it
+     is downloaded from Microsoft first (about 320 MB).
      Verify required services, login access and the score after any reboot.
   4. Before repeating a run, review the README again. Running the defaults
      twice can reset passwords again. Use the keep-passwords switch below
